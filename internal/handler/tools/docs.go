@@ -53,7 +53,7 @@ func (h *Handler) RegisterDocsHandlers(s *mcp.Server) {
 }
 
 func (h *Handler) handleSearchDocs(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	if h.docsIndex == nil || !h.docsIndex.Ready() {
+	if !h.docsIndex.WaitReady(ctx) {
 		return docsindex.IndexNotReadyError(), nil
 	}
 	args, ok := req.Params.Arguments.(map[string]any)
@@ -127,7 +127,7 @@ func (h *Handler) handleSearchDocs(ctx context.Context, req mcp.CallToolRequest)
 }
 
 func (h *Handler) handleFetchDoc(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-	if h.docsIndex == nil || !h.docsIndex.Ready() {
+	if !h.docsIndex.WaitReady(ctx) {
 		return docsindex.IndexNotReadyError(), nil
 	}
 	args, ok := req.Params.Arguments.(map[string]any)
@@ -203,7 +203,7 @@ func (h *Handler) docsFetchResult(ctx context.Context, result docsindex.FetchRes
 }
 
 func (h *Handler) handleDocsSitemap(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
-	if h.docsIndex == nil || !h.docsIndex.Ready() {
+	if !h.docsIndex.WaitReady(ctx) {
 		return nil, fmt.Errorf("docs index is not ready")
 	}
 	snapshot, ok := h.docsIndex.Snapshot()

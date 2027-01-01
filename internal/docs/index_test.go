@@ -4,11 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
@@ -341,4 +344,24 @@ func TestNewestFetchedAt(t *testing.T) {
 	require.Equal(t, newer.Format(time.RFC3339), newestFetchedAt("garbage", newer))
 	require.Equal(t, "garbage", newestFetchedAt("garbage", time.Time{}))
 	require.Equal(t, "", newestFetchedAt("", time.Time{}))
+}
+
+func TestWaitReady_BuildsOnceOnFirstUse(t *testing.T) {
+	reg, err := NewPlaceholderRegistry(t.Context())
+	require.NoError(t, err)
+	require.False(t, reg.WaitReady(t.Context()), "nothing builds the index")
+
+	var builds atomic.Int32
+	reg.LoadOnFirstUse(func() {
+		builds.Add(1)
+		assert.NoError(t, reg.Swap(t.Context(), EmptyCorpus()))
+	})
+	require.False(t, reg.Ready())
+
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() { assert.True(t, reg.WaitReady(t.Context())) })
+	}
+	wg.Wait()
+	require.Equal(t, int32(1), builds.Load())
 }

@@ -70,6 +70,8 @@ type IndexRegistry struct {
 	closed  atomic.Bool
 	// Handlers return INDEX_NOT_READY until the first swap replaces the startup placeholder.
 	ready atomic.Bool
+	// load returns a channel that closes when the first index is built.
+	load func() <-chan struct{}
 }
 
 type IndexEntry struct {
@@ -143,6 +145,30 @@ func NewPlaceholderRegistry(ctx context.Context) (*IndexRegistry, error) {
 
 func (r *IndexRegistry) Ready() bool {
 	return r != nil && !r.closed.Load() && r.ready.Load()
+}
+
+// LoadOnFirstUse delays build until the first WaitReady. Call it before serving requests.
+func (r *IndexRegistry) LoadOnFirstUse(build func()) {
+	r.load = sync.OnceValue(func() <-chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			build()
+		}()
+		return done
+	})
+}
+
+// WaitReady waits only for a build that LoadOnFirstUse delayed.
+func (r *IndexRegistry) WaitReady(ctx context.Context) bool {
+	if r == nil || r.load == nil || r.Ready() {
+		return r.Ready()
+	}
+	select {
+	case <-r.load():
+	case <-ctx.Done():
+	}
+	return r.Ready()
 }
 
 func (r *IndexRegistry) Snapshot() (CorpusSnapshot, bool) {
