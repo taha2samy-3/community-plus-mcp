@@ -53,7 +53,7 @@ func (h *Handler) RegisterLogPipelineHandlers(s *mcp.Server) {
 		mcp.WithString("pipelineId", mcp.Description("Target pipeline id, alias, or name for enable, disable, or delete.")),
 		mcp.WithArray("orderIds", mcp.WithStringItems(), mcp.Description("Complete ordered list of existing pipeline ids, aliases, or names for action='reorder'.")),
 		mcp.WithString("orderId", intOrStringType(), mcp.Description("1-based position to place the upserted pipeline in run order.")),
-		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current version expected before applying. Fails with conflict if SigNoz has moved to another version. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.")),
+		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current version you read before the change. Best effort, not a lock: the tool compares it right before the write and returns a conflict when it differs, but SigNoz can still replace a version published in the same instant. notes then name the replaced version.")),
 		mcp.WithString("dryRun", mcp.DefaultString("true"), boolOrStringType(), mcp.Description("When true (default), validates, simulates, and returns the diff without saving.")),
 		mcp.WithString("filter", mcp.Description(logsFilterParamDescription)),
 		mcp.WithString("service", mcp.Description(searchLogsServiceParamDescription)),
@@ -67,7 +67,7 @@ func (h *Handler) RegisterLogPipelineHandlers(s *mcp.Server) {
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Restore log pipelines from an earlier saved configuration version as a new version so history stays intact. Defaults to dryRun=true to inspect the diff before publishing."),
 		mcp.WithString("version", mcp.Required(), intOrStringType(), mcp.Description("Saved configuration version number to restore (1 to 127).")),
-		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current latest version expected before rolling back. Fails with conflict if another change landed. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.")),
+		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Latest version you read before the rollback. Best effort, not a lock: the tool compares it right before the write and returns a conflict when it differs, but SigNoz can still replace a version published in the same instant. notes then name the replaced version.")),
 		mcp.WithString("dryRun", mcp.DefaultString("true"), boolOrStringType(), mcp.Description("When true (default), returns the diff without publishing the rollback.")),
 	)
 	h.addTool(s, rollbackTool, h.handleRollbackLogPipeline)

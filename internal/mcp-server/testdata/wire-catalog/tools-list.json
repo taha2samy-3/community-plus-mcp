@@ -423,7 +423,7 @@
                 ]
               },
               "expectedVersion": {
-                "description": "Current version expected before applying. Fails with conflict if SigNoz has moved to another version. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.",
+                "description": "Current version you read before the change. Best effort, not a lock: the tool compares it right before the write and returns a conflict when it differs, but SigNoz can still replace a version published in the same instant. notes then name the replaced version.",
                 "type": [
                   "integer",
                   "string"
@@ -13284,7 +13284,7 @@
                 ]
               },
               "expectedVersion": {
-                "description": "Current latest version expected before rolling back. Fails with conflict if another change landed. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.",
+                "description": "Latest version you read before the rollback. Best effort, not a lock: the tool compares it right before the write and returns a conflict when it differs, but SigNoz can still replace a version published in the same instant. notes then name the replaced version.",
                 "type": [
                   "integer",
                   "string"
