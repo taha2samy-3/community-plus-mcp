@@ -1527,7 +1527,7 @@ Every step except `sample` can have a `where` condition, and every step a `note`
 
 The server rejects a field that the step does not use, because SigNoz would ignore it and a misspelled condition would make a drop step match more data.
 
-The steps need the release of SigNoz Community Plus that has **Pipelines** beside the Explorers, or a later one. `trace`, `grok`, `timezone` and the time formats `auto`, `unix_us` and layouts need `v0.158.0-plus.5`.
+The steps need the release of SigNoz Community Plus that has **Pipelines** beside the Explorers, or a later one.
 
 #### `signoz_list_collector_clusters`
 
