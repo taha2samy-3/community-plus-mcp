@@ -631,6 +631,10 @@ For IDs, filters and docs searches, a nonempty primary value wins. An unused ali
 | `signoz_delete_view` | Permanently delete a confirmed saved view by `id` |
 | `signoz_aggregate_logs` | Aggregate log statistics and grouped or top-N breakdowns; `source="audit"` for SigNoz audit events |
 | `signoz_search_logs` | Return individual log records matching filters; `source="audit"` for SigNoz audit events |
+| `signoz_list_log_pipelines` | List configured log ingestion pipelines, current version, and deployment history |
+| `signoz_preview_log_pipeline` | Simulate log pipelines against fetched or provided sample logs with field diffs |
+| `signoz_apply_log_pipeline` | Create, update, enable, disable, delete, reorder, or replace log pipelines (`dryRun=true` by default) |
+| `signoz_rollback_log_pipeline` | Restore log pipelines from an earlier saved version (`dryRun=true` by default) |
 | `signoz_aggregate_traces` | Aggregate span or per-AI-trace statistics and grouped or top-N breakdowns |
 | `signoz_search_traces` | Return span rows or one row per trace (including AI traces), or discover trace IDs |
 | `signoz_get_trace_details` | Open a known trace, a span, or an AI conversation and read large values in parts |
@@ -1400,6 +1404,60 @@ Run sample spans through the mapping groups in a sandbox and return each span as
   - `groups` (optional) - Mapping groups to test in place of the saved ones. Omit to test saved groups or send `[]` to test none. A group without `mappers` uses the saved mappers of the same name. Set `enabled: true` on each group, condition key, mapper and source you want to test.
     For a draft that copies `llm.model_name` to `gen_ai.request.model` on the same span, use `attribute` for both the source `context` and the mapper's `fieldContext`. Use `resource` for a key on the resource. Higher source priorities run first.
 - **Response**: `groupSource` (`saved` or `provided`), `testedGroups` (names of the enabled groups sent), `spans` (the mapped spans, in input order), and `collectorLogs`. `spans` and `groups` reach SigNoz exactly as sent, so large integers keep their precision; a response without one mapped span per sample is a coded upstream error
+
+#### `signoz_list_log_pipelines`
+
+List configured log ingestion pipelines in run order along with the current configuration version and recent deployment history.
+
+- **Parameters**:
+  - `version` (optional) - Configuration version number to inspect (1 to 127), or `latest` (default)
+- **Response**: `requestedVersion`, `version`, `pipelines`, `history`, and `notes`
+
+#### `signoz_preview_log_pipeline`
+
+Simulate log pipelines in memory against sample logs and return before and after field diffs plus collector warnings and errors without saving changes.
+
+- **Parameters**:
+  - `pipelines` (optional) - Draft pipeline objects to simulate in run order. Omit to test the currently saved pipelines
+  - `logs` (optional) - Sample log records to simulate against. Omit to fetch recent matching logs from SigNoz
+  - `filter` (optional) - Query Builder filter expression when fetching sample logs
+  - `service` (optional) - Service name filter when fetching sample logs
+  - `severity` (optional) - Severity filter when fetching sample logs
+  - `searchText` (optional) - Plain-text body match when fetching sample logs
+  - `timeRange` (optional) - Relative time window ending now (default: `1h`)
+  - `start` (optional) - Fixed window start timestamp
+  - `end` (optional) - Fixed window end timestamp
+  - `limit` (optional) - Number of sample logs to fetch when `logs` is omitted (default: 5, max: 50)
+- **Response**: `version`, `pipelineSource`, `sampleSource`, `sampleCount`, `droppedCount`, `collectorLogs`, `diffs`, `beforeLogs`, `afterLogs`, and `notes`
+
+#### `signoz_apply_log_pipeline`
+
+Create, update, enable, disable, delete, reorder, or replace log ingestion pipelines. Reads the latest version first, validates and runs the collector simulator before publishing, and creates a new version when `dryRun` is `false`.
+
+- **Parameters**:
+  - `action` (optional) - Operation: `upsert` (default), `enable`, `disable`, `delete`, `reorder`, or `replace_all`
+  - `pipeline` (optional) - Single pipeline object for `action="upsert"`. Preserves omitted fields when updating an existing pipeline
+  - `pipelines` (optional) - Full ordered pipeline list for `action="replace_all"`
+  - `pipelineId` (optional) - Target pipeline `id`, `alias`, or `name` for `enable`, `disable`, or `delete`
+  - `orderIds` (optional) - Complete ordered list of existing pipeline ids, aliases, or names for `action="reorder"`
+  - `orderId` (optional) - 1-based position in run order for `upsert`
+  - `expectedVersion` (optional) - Expected current version; fails with conflict if SigNoz moved to another version
+  - `dryRun` (optional) - Defaults to `true`; validates and simulates without saving
+  - `filter` (optional) - Query Builder filter expression when fetching sample logs
+  - `service` (optional) - Service name filter when fetching sample logs
+  - `timeRange` (optional) - Time window when fetching sample logs (default: `1h`)
+  - `limit` (optional) - Sample logs to fetch and simulate before applying (default: 0, max: 50)
+- **Response**: `dryRun`, `applied` (when `dryRun=false`), `action`, `previousVersion`, `version`, `diff`, `pipelines`, `history`, `collectorLogs`, `preview`, and `notes`
+
+#### `signoz_rollback_log_pipeline`
+
+Restore log pipelines from an earlier saved configuration version as a new version so history stays intact.
+
+- **Parameters**:
+  - `version` (required) - Saved configuration version number to restore (1 to 127)
+  - `expectedVersion` (optional) - Expected latest version; fails with conflict if another change landed
+  - `dryRun` (optional) - Defaults to `true`; returns the diff without publishing
+- **Response**: `dryRun`, `applied` (when `dryRun=false`), `targetVersion`, `previousVersion`, `version`, `diff`, `pipelines`, `history`, `collectorLogs`, and `notes`
 
 
 
