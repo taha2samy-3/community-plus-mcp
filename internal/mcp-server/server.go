@@ -387,7 +387,7 @@ func (m *MCPServer) Run(ctx context.Context) error {
 	}
 	m.handler.SetDocsIndex(placeholderRegistry)
 
-	go func() {
+	loadDocs := func() {
 		var loaded bool
 		snapshot, loadErr := docsindex.LoadEmbeddedCorpus()
 		if loadErr != nil {
@@ -414,7 +414,13 @@ func (m *MCPServer) Run(ctx context.Context) error {
 				}
 			}()
 		}
-	}()
+	}
+	// A stdio server belongs to one client, and most sessions never open the docs.
+	if m.config.TransportMode == "stdio" {
+		placeholderRegistry.LoadOnFirstUse(loadDocs)
+	} else {
+		go loadDocs()
+	}
 
 	m.registerHandlers(s)
 

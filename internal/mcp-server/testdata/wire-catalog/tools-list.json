@@ -1078,7 +1078,7 @@
                       "type": "array"
                     },
                     "format": {
-                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "description": "parse: json, regex, grok or key_value. time: auto (ISO 8601 or Unix), iso8601, unix, unix_ms, unix_us, unix_ns, or a strptime layout such as %Y-%m-%d %H:%M:%S,%f.",
                       "type": "string"
                     },
                     "from": {
@@ -1114,7 +1114,7 @@
                       "type": "boolean"
                     },
                     "pattern": {
-                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). parse grok: pattern such as %{WORD:verb} %{INT:status:int}. remove: regex of more attribute names.",
                       "type": "string"
                     },
                     "patterns": {
@@ -1166,16 +1166,33 @@
                       },
                       "type": "array"
                     },
+                    "spanIdFrom": {
+                      "description": "trace: field with the span ID, 16 hex digits.",
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "description": "time: time zone of times that do not name one, such as Africa/Cairo. Defaults to UTC.",
+                      "type": "string"
+                    },
                     "to": {
                       "description": "map: field that gets the result. It can be the same as from.",
                       "type": "string"
                     },
+                    "traceFlagsFrom": {
+                      "description": "trace: field with the trace flags, 2 hex digits.",
+                      "type": "string"
+                    },
+                    "traceIdFrom": {
+                      "description": "trace: field with the trace ID, 32 hex digits. A trace step needs at least one of traceIdFrom, spanIdFrom and traceFlagsFrom.",
+                      "type": "string"
+                    },
                     "type": {
-                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "description": "parse, severity, time, trace: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
                       "enum": [
                         "parse",
                         "severity",
                         "time",
+                        "trace",
                         "set",
                         "map",
                         "rename",
@@ -12518,7 +12535,7 @@
                       "type": "array"
                     },
                     "format": {
-                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "description": "parse: json, regex, grok or key_value. time: auto (ISO 8601 or Unix), iso8601, unix, unix_ms, unix_us, unix_ns, or a strptime layout such as %Y-%m-%d %H:%M:%S,%f.",
                       "type": "string"
                     },
                     "from": {
@@ -12554,7 +12571,7 @@
                       "type": "boolean"
                     },
                     "pattern": {
-                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). parse grok: pattern such as %{WORD:verb} %{INT:status:int}. remove: regex of more attribute names.",
                       "type": "string"
                     },
                     "patterns": {
@@ -12606,16 +12623,33 @@
                       },
                       "type": "array"
                     },
+                    "spanIdFrom": {
+                      "description": "trace: field with the span ID, 16 hex digits.",
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "description": "time: time zone of times that do not name one, such as Africa/Cairo. Defaults to UTC.",
+                      "type": "string"
+                    },
                     "to": {
                       "description": "map: field that gets the result. It can be the same as from.",
                       "type": "string"
                     },
+                    "traceFlagsFrom": {
+                      "description": "trace: field with the trace flags, 2 hex digits.",
+                      "type": "string"
+                    },
+                    "traceIdFrom": {
+                      "description": "trace: field with the trace ID, 32 hex digits. A trace step needs at least one of traceIdFrom, spanIdFrom and traceFlagsFrom.",
+                      "type": "string"
+                    },
                     "type": {
-                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "description": "parse, severity, time, trace: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
                       "enum": [
                         "parse",
                         "severity",
                         "time",
+                        "trace",
                         "set",
                         "map",
                         "rename",
@@ -14835,7 +14869,7 @@
                       "type": "array"
                     },
                     "format": {
-                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "description": "parse: json, regex, grok or key_value. time: auto (ISO 8601 or Unix), iso8601, unix, unix_ms, unix_us, unix_ns, or a strptime layout such as %Y-%m-%d %H:%M:%S,%f.",
                       "type": "string"
                     },
                     "from": {
@@ -14871,7 +14905,7 @@
                       "type": "boolean"
                     },
                     "pattern": {
-                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). parse grok: pattern such as %{WORD:verb} %{INT:status:int}. remove: regex of more attribute names.",
                       "type": "string"
                     },
                     "patterns": {
@@ -14923,16 +14957,33 @@
                       },
                       "type": "array"
                     },
+                    "spanIdFrom": {
+                      "description": "trace: field with the span ID, 16 hex digits.",
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "description": "time: time zone of times that do not name one, such as Africa/Cairo. Defaults to UTC.",
+                      "type": "string"
+                    },
                     "to": {
                       "description": "map: field that gets the result. It can be the same as from.",
                       "type": "string"
                     },
+                    "traceFlagsFrom": {
+                      "description": "trace: field with the trace flags, 2 hex digits.",
+                      "type": "string"
+                    },
+                    "traceIdFrom": {
+                      "description": "trace: field with the trace ID, 32 hex digits. A trace step needs at least one of traceIdFrom, spanIdFrom and traceFlagsFrom.",
+                      "type": "string"
+                    },
                     "type": {
-                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "description": "parse, severity, time, trace: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
                       "enum": [
                         "parse",
                         "severity",
                         "time",
+                        "trace",
                         "set",
                         "map",
                         "rename",
