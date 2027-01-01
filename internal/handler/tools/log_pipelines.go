@@ -406,6 +406,7 @@ func (h *Handler) checkLogPipelineVersion(ctx context.Context, client signozclie
 	return nil
 }
 
+// SigNoz numbers versions one by one and refuses a number that exists, so a gap means another publish.
 func concurrentPublishNotes(previous, published int) []string {
 	if published <= previous+1 {
 		return nil
