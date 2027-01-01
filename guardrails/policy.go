@@ -68,6 +68,7 @@ var HandWrittenUpstreamRoutes = []string{
 	// SigNoz Community Plus only.
 	"/api/v1/collectors/clusters",
 	"/api/v1/collectors/clusters/%s",
+	"/api/v1/collectors/clusters/%s/apply?%s",
 	"/api/v1/collectors/clusters/%s/changes?%s",
 	"/api/v1/collectors/clusters/%s/token",
 	"/api/v1/collectors/clusters/%s/versions",
