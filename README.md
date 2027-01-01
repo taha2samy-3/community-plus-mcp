@@ -1510,9 +1510,10 @@ A pipeline has a `filter` that selects its data and `steps` that run in order. C
 
 | Step | Signals | What it does | Fields |
 |---|---|---|---|
-| `parse` | logs | Reads attributes out of text | `format` (`json`, `regex`, `key_value`), `from`, `pattern`, `prefix`, `keepExisting` |
+| `parse` | logs | Reads attributes out of text | `format` (`json`, `regex`, `grok`, `key_value`), `from`, `pattern`, `prefix`, `keepExisting` |
 | `severity` | logs | Sets the severity from a field | `from`, `values`, `else` |
-| `time` | logs | Sets the time from a field | `from`, `format` (`iso8601`, `unix`, `unix_ms`, `unix_ns`) |
+| `time` | logs | Sets the time from a field | `from`, `timezone`, `format` (`auto`, `iso8601`, `unix`, `unix_ms`, `unix_us`, `unix_ns`, or a layout such as `%Y-%m-%d %H:%M:%S,%f`) |
+| `trace` | logs | Links a log to its trace | `traceIdFrom`, `spanIdFrom`, `traceFlagsFrom` |
 | `set` | all | Writes a value, or that of another field | `fields` with `to`, `value`, `valueType`, `from`, `ifExists` |
 | `map` | all | Replaces values of a field | `from`, `to`, `values`, `else`, `removeFrom` |
 | `rename` | all | Renames attributes or labels | `fields` with `from`, `to` |
@@ -1526,7 +1527,7 @@ Every step except `sample` can have a `where` condition, and every step a `note`
 
 The server rejects a field that the step does not use, because SigNoz would ignore it and a misspelled condition would make a drop step match more data.
 
-The steps need the release of SigNoz Community Plus that has **Pipelines** beside the Explorers, or a later one.
+The steps need the release of SigNoz Community Plus that has **Pipelines** beside the Explorers, or a later one. `trace`, `grok`, `timezone` and the time formats `auto`, `unix_us` and layouts need `v0.158.0-plus.5`.
 
 #### `signoz_list_collector_clusters`
 

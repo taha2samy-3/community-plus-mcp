@@ -25,7 +25,8 @@ var (
 	collectorSteps = []collectorStep{
 		{"parse", logsOnly, []string{"where", "format", "from", "pattern", "prefix", "keepExisting"}, nil},
 		{"severity", logsOnly, []string{"where", "from", "values", "else"}, nil},
-		{"time", logsOnly, []string{"where", "from", "format"}, nil},
+		{"time", logsOnly, []string{"where", "from", "format", "timezone"}, nil},
+		{"trace", logsOnly, []string{"where", "traceIdFrom", "spanIdFrom", "traceFlagsFrom"}, nil},
 		{"set", collectorSignals, []string{"where", "fields"}, []string{"to", "value", "valueType", "from", "ifExists"}},
 		{"map", collectorSignals, []string{"where", "from", "to", "values", "else", "removeFrom"}, nil},
 		{"rename", collectorSignals, []string{"where", "fields"}, []string{"from", "to"}},
@@ -62,17 +63,22 @@ func collectorStepsField(description string, opts ...mcp.PropertyOption) mcp.Too
 		kinds[i] = step.kind
 	}
 	item := stepRow([]string{"type"}, map[string]any{
-		"type": stepProperty("string", "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. "+
+		"type": stepProperty("string", "parse, severity, time, trace: logs only. mask, sample: logs and traces. rename_metric: metrics only. "+
 			"The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.", kinds...),
 		"note":     stepProperty("string", "Comment that people see beside the step."),
 		"disabled": stepProperty("boolean", "true keeps the step in the pipeline without running it."),
 		"where":    stepProperty("string", "Condition in the filter language, such as http.status_code >= 500. Limits the step. Required by keep, and by drop without a pipeline filter. Not for sample."),
 
 		"from":         stepProperty("string", "Field that parse, severity, time or map reads. parse reads the log body without it."),
-		"format":       stepProperty("string", "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns."),
-		"pattern":      stepProperty("string", "parse regex: regex with named groups, such as (?P<status>[0-9]+). remove: regex of more attribute names."),
+		"format":       stepProperty("string", "parse: json, regex, grok or key_value. time: auto (ISO 8601 or Unix), iso8601, unix, unix_ms, unix_us, unix_ns, or a strptime layout such as %Y-%m-%d %H:%M:%S,%f."),
+		"pattern":      stepProperty("string", "parse regex: regex with named groups, such as (?P<status>[0-9]+). parse grok: pattern such as %{WORD:verb} %{INT:status:int}. remove: regex of more attribute names."),
+		"timezone":     stepProperty("string", "time: time zone of times that do not name one, such as Africa/Cairo. Defaults to UTC."),
 		"prefix":       stepProperty("string", "parse: text before the names of the new attributes."),
 		"keepExisting": stepProperty("boolean", "parse: leave attributes that already have a value."),
+
+		"traceIdFrom":    stepProperty("string", "trace: field with the trace ID, 32 hex digits. A trace step needs at least one of traceIdFrom, spanIdFrom and traceFlagsFrom."),
+		"spanIdFrom":     stepProperty("string", "trace: field with the span ID, 16 hex digits."),
+		"traceFlagsFrom": stepProperty("string", "trace: field with the trace flags, 2 hex digits."),
 
 		"fields": stepList("set: writes value, or the value of from, to to. rename and rename_metric: from becomes to. remove: deletes from.", stepRow([]string{}, map[string]any{
 			"from":      stepProperty("string", "Field to read, rename or delete, or the old metric name."),
