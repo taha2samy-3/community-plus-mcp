@@ -1465,7 +1465,7 @@ Create, update, enable, disable, delete, reorder, or replace log ingestion pipel
   - `pipelineId` (optional) - Target pipeline `id`, `alias`, or `name` for `enable`, `disable`, or `delete`
   - `orderIds` (optional) - Complete ordered list of existing pipeline ids, aliases, or names for `action="reorder"`
   - `orderId` (optional) - 1-based position in run order for `upsert`
-  - `expectedVersion` (optional) - Expected current version; fails with conflict if SigNoz moved to another version
+  - `expectedVersion` (optional) - Expected current version; fails with conflict if SigNoz moved to another version. A change in the same instant is reported in `notes`
   - `dryRun` (optional) - Defaults to `true`; validates and simulates without saving
   - `filter` (optional) - Query Builder filter expression when fetching sample logs
   - `service` (optional) - Service name filter when fetching sample logs
@@ -1479,7 +1479,7 @@ Restore log pipelines from an earlier saved configuration version as a new versi
 
 - **Parameters**:
   - `version` (required) - Saved configuration version number to restore (1 to 127)
-  - `expectedVersion` (optional) - Expected latest version; fails with conflict if another change landed
+  - `expectedVersion` (optional) - Expected latest version; fails with conflict if another change landed. A change in the same instant is reported in `notes`
   - `dryRun` (optional) - Defaults to `true`; returns the diff without publishing
 - **Response**: `dryRun`, `applied` (when `dryRun=false`), `targetVersion`, `previousVersion`, `version`, `diff`, `pipelines`, `history`, `collectorLogs`, and `notes`
 
@@ -1500,7 +1500,7 @@ Saving a source or a pipeline changes nothing in a cluster until `signoz_apply_c
 | Metrics | `drop_metric`, `keep_metric`, `drop_label`, `keep_label`, `rename_label`, `set_label` |
 | Traces | `drop_span`, `keep_span`, `tail_sample`, `redact_attribute`, `set_attribute`, `rename_attribute`, `remove_attribute` |
 
-The server rejects a rule with an unknown field, because SigNoz would ignore it and a misspelled condition would make a drop rule match more data.
+The server rejects a field that the rule type does not use, because SigNoz would ignore it and a wrong condition would make a drop rule match more data.
 
 #### `signoz_list_collector_clusters`
 

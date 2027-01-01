@@ -18,36 +18,64 @@ const (
 )
 
 type collectorRuleSet struct {
-	key    string
-	types  []string
-	fields []string
+	key   string
+	types []string
+	// fields are those that SigNoz reads for each type. It ignores the others.
+	fields map[string][]string
+}
+
+func newCollectorRuleSet(key string, conditions []string, rules ...[]string) collectorRuleSet {
+	set := collectorRuleSet{key: key, fields: map[string][]string{}}
+	for _, rule := range rules {
+		kind, fields := rule[0], []string{"type"}
+		for _, field := range rule[1:] {
+			if field == "conditions" {
+				fields = append(fields, conditions...)
+				continue
+			}
+			fields = append(fields, field)
+		}
+		set.types = append(set.types, kind)
+		set.fields[kind] = fields
+	}
+	return set
 }
 
 var (
-	collectorSignals         = []string{"logs", "metrics", "traces"}
-	collectorAttributeFields = []string{"attribute", "attributeMatch", "attributeMin", "attributeMax"}
+	collectorSignals = []string{"logs", "metrics", "traces"}
 
 	collectorRuleSets = map[string]collectorRuleSet{
-		"logs": {
-			key: "logRules",
-			types: []string{
-				"drop_log", "keep_log", "sample_log", "hide_data", "redact_attribute", "parse_json", "parse_regex",
-				"set_attribute", "rename_attribute", "remove_attribute",
-			},
-			fields: append([]string{"type", "service", "bodyMatch", "belowSeverity", "samplePercent", "data", "pattern", "key", "target", "value"}, collectorAttributeFields...),
-		},
-		"metrics": {
-			key:    "metricRules",
-			types:  []string{"drop_metric", "keep_metric", "drop_label", "keep_label", "rename_label", "set_label"},
-			fields: []string{"type", "match", "label", "target", "value"},
-		},
-		"traces": {
-			key: "traceRules",
-			types: []string{
-				"drop_span", "keep_span", "tail_sample", "redact_attribute", "set_attribute", "rename_attribute", "remove_attribute",
-			},
-			fields: append([]string{"type", "service", "nameMatch", "key", "target", "value", "keepErrors", "minDurationMs", "samplePercent"}, collectorAttributeFields...),
-		},
+		"logs": newCollectorRuleSet("logRules",
+			[]string{"service", "bodyMatch", "belowSeverity", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
+			[]string{"drop_log", "conditions"},
+			[]string{"keep_log", "service", "bodyMatch", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
+			[]string{"sample_log", "samplePercent", "conditions"},
+			[]string{"hide_data", "data", "pattern"},
+			[]string{"redact_attribute", "key", "conditions"},
+			[]string{"parse_json", "key", "conditions"},
+			[]string{"parse_regex", "pattern", "key", "conditions"},
+			[]string{"set_attribute", "key", "value", "conditions"},
+			[]string{"rename_attribute", "key", "target", "conditions"},
+			[]string{"remove_attribute", "key", "conditions"},
+		),
+		"metrics": newCollectorRuleSet("metricRules", nil,
+			[]string{"drop_metric", "match"},
+			[]string{"keep_metric", "match"},
+			[]string{"drop_label", "label", "match"},
+			[]string{"keep_label", "label"},
+			[]string{"rename_label", "label", "target", "match"},
+			[]string{"set_label", "label", "value", "match"},
+		),
+		"traces": newCollectorRuleSet("traceRules",
+			[]string{"service", "nameMatch", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
+			[]string{"drop_span", "conditions"},
+			[]string{"keep_span", "conditions"},
+			[]string{"tail_sample", "keepErrors", "minDurationMs", "samplePercent"},
+			[]string{"redact_attribute", "key", "conditions"},
+			[]string{"set_attribute", "key", "value", "conditions"},
+			[]string{"rename_attribute", "key", "target", "conditions"},
+			[]string{"remove_attribute", "key", "conditions"},
+		),
 	}
 )
 
@@ -153,7 +181,7 @@ func collectorSignalArg(args map[string]any) (string, *mcp.CallToolResult) {
 	return signal, nil
 }
 
-// SigNoz ignores unknown rule fields, so a misspelled condition would widen a drop rule.
+// SigNoz ignores fields that a rule does not use, so a wrong condition would widen a drop rule.
 func collectorRulesArg(args map[string]any, signal string) ([]map[string]any, *mcp.CallToolResult) {
 	var rules []map[string]any
 	present, err := decodeJSONArg("rules", args["rules"], &rules)
@@ -170,8 +198,8 @@ func collectorRulesArg(args map[string]any, signal string) ([]map[string]any, *m
 			return nil, validationErrorf("rules", "rule %d: type %q is not for %s. Use one of %s", i+1, kind, signal, strings.Join(set.types, ", "))
 		}
 		for _, name := range slices.Sorted(maps.Keys(rule)) {
-			if !slices.Contains(set.fields, name) {
-				return nil, validationErrorf("rules", "rule %d: remove %q, which %s rules do not have. Use only %s", i+1, name, signal, strings.Join(set.fields, ", "))
+			if !slices.Contains(set.fields[kind], name) {
+				return nil, validationErrorf("rules", "rule %d: remove %q, which %s does not use. Use only %s", i+1, name, kind, strings.Join(set.fields[kind], ", "))
 			}
 		}
 	}
@@ -232,7 +260,7 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 		return failure, nil
 	}
 	id := ""
-	if stringValue(args["id"]) != "" {
+	if args["id"] != nil {
 		if id, failure = managementID(args, "id"); failure != nil {
 			return failure, nil
 		}
@@ -257,7 +285,7 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 		sampleFields, otherFields = otherFields, sampleFields
 	}
 	for _, name := range otherFields {
-		if stringValue(args[name]) != "" {
+		if args[name] != nil {
 			return validationErrorf(name, "remove it, because %s samples are chosen by %s", signal, strings.Join(sampleFields, " and ")), nil
 		}
 	}
@@ -357,7 +385,15 @@ func (h *Handler) handleCreateCollectorPipeline(ctx context.Context, req mcp.Cal
 	if args["rules"] == nil {
 		return validationError("rules", "set at least one rule"), nil
 	}
-	if args["allClusters"] == nil && args["clusterIds"] == nil {
+	allClusters, _, err := parseBoolArg(args, "allClusters")
+	if err != nil {
+		return validationResult(err.Error()), nil
+	}
+	chosen := map[string]any{}
+	if failure := copyIDListArg(args, chosen, "clusterIds"); failure != nil {
+		return failure, nil
+	}
+	if ids, _ := chosen["clusterIds"].([]string); !allClusters && len(ids) == 0 {
 		return validationError("clusterIds", "choose clusters, or set allClusters to true"), nil
 	}
 	body, failure := pipelineBody(args, map[string]any{"signal": signal, "enabled": true}, signal)

@@ -195,6 +195,9 @@ func IsSecretBearingTool(name string) bool {
 		"signoz_list_ingestion_limits", "signoz_get_ingestion_limit", "signoz_create_ingestion_limit",
 		"signoz_update_ingestion_limit", "signoz_delete_ingestion_limit":
 		return true
+	case "signoz_create_collector_secret", "signoz_update_collector_secret", "signoz_import_collector_settings",
+		"signoz_create_collector_cluster", "signoz_rotate_collector_cluster_token":
+		return true
 	default:
 		return false
 	}

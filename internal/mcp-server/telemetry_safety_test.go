@@ -627,6 +627,8 @@ func TestSecretBearingToolTelemetryExcludesCredentials(t *testing.T) {
 	for _, toolName := range []string{
 		"signoz_create_notification_channel", "signoz_update_notification_channel", "signoz_list_ingestion_limits",
 		"signoz_list_ingestion_keys", "signoz_get_ingestion_key", "signoz_create_ingestion_key",
+		"signoz_create_collector_secret", "signoz_update_collector_secret", "signoz_import_collector_settings",
+		"signoz_create_collector_cluster", "signoz_rotate_collector_cluster_token",
 	} {
 		t.Run(toolName, func(t *testing.T) {
 			identity := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -655,7 +657,7 @@ func TestSecretBearingToolTelemetryExcludesCredentials(t *testing.T) {
 					StructuredContent: map[string]any{"value": secret},
 				}
 			}
-			request := toolRequest(toolName, `{"searchContext":"`+secret+`","searchText":"`+secret+`","keyId":"`+secret+`","config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
+			request := toolRequest(toolName, `{"searchContext":"`+secret+`","searchText":"`+secret+`","keyId":"`+secret+`","value":"`+secret+`","secretValues":{"redis":"`+secret+`"},"config":{"kind":"webhook","spec":{"url":"`+secret+`"}}}`)
 			got, err := server.receivingMiddleware(func(name string) bool { return name == toolName }, nil)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
 				return result, nil
 			})(ctx, "tools/call", request)

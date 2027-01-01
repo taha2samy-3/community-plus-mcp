@@ -137,6 +137,8 @@ func TestCollectorPipelines_RejectRulesThatSigNozWouldMisread(t *testing.T) {
 		"misspelled condition": {"type": "drop_log", "service": "web", "bodymatch": "health"},
 		"other signal":         {"type": "drop_span", "service": "web"},
 		"other signal's field": {"type": "drop_log", "nameMatch": "GET"},
+		"other rule's field":   {"type": "drop_log", "pattern": "GET /health"},
+		"percent on a drop":    {"type": "drop_log", "samplePercent": 10},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res, err := h.handleCreateCollectorPipeline(testCtx(), makeToolRequest("signoz_create_collector_pipeline", map[string]any{
@@ -163,6 +165,10 @@ func TestCreateCollectorPipeline_NeedsAnExplicitClusterChoice(t *testing.T) {
 		return h.handleCreateCollectorPipeline(testCtx(), makeToolRequest("signoz_create_collector_pipeline", args))
 	}
 	res, err := call(nil)
+	assertCode(t, res, err, CodeValidationFailed)
+	res, err = call(map[string]any{"allClusters": false})
+	assertCode(t, res, err, CodeValidationFailed)
+	res, err = call(map[string]any{"allClusters": false, "clusterIds": []any{}})
 	assertCode(t, res, err, CodeValidationFailed)
 	res, err = call(map[string]any{"allClusters": "true", "clusterIds": []any{testClusterID}})
 	assertCode(t, res, err, CodeValidationFailed)
@@ -252,6 +258,15 @@ func TestReorderCollectorPipelines_AcceptsNoContent(t *testing.T) {
 	assertSuccess(t, res, err)
 	if got := requests()[0]; got.Method != http.MethodPut || got.Path != "/api/v1/collectors/pipelines/order" {
 		t.Fatalf("unexpected request %+v", got)
+	}
+}
+
+func TestExportCollectorSettings_RejectsAMalformedSignal(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	res, err := h.handleExportCollectorSettings(testCtx(), makeToolRequest("signoz_export_collector_settings", map[string]any{"signal": 5}))
+	assertCode(t, res, err, CodeValidationFailed)
+	if len(requests()) != 0 {
+		t.Fatalf("malformed signal exported everything: %+v", requests())
 	}
 }
 

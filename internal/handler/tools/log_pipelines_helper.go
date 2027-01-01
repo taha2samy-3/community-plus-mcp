@@ -641,6 +641,20 @@ func queryRowToSignozLog(outerTimestamp any, data map[string]any) map[string]any
 	}
 }
 
+// validateProvidedTimestamp accepts 0, which means that the sample has no timestamp.
+func validateProvidedTimestamp(raw map[string]any) error {
+	values := []any{raw["timestamp"]}
+	if data, ok := raw["data"].(map[string]any); ok {
+		values = append(values, data["timestamp"])
+	}
+	for _, value := range values {
+		if text := strings.TrimSpace(fmt.Sprint(value)); value != nil && text != "" && text != "0" && parseTimestampNanos(value) == 0 {
+			return fmt.Errorf(`invalid "logs" timestamp %v: use RFC 3339 or Unix seconds, milliseconds, microseconds or nanoseconds before the year 2262`, value)
+		}
+	}
+	return nil
+}
+
 func normalizeProvidedLog(raw map[string]any) map[string]any {
 	if data, ok := raw["data"].(map[string]any); ok && data != nil {
 		if _, hasBody := raw["body"]; !hasBody {
@@ -728,19 +742,21 @@ func parseTimestampNanos(v any) uint64 {
 	}
 }
 
+// scaleTimestampNanos returns 0 for a time that does not fit in int64 nanoseconds.
 func scaleTimestampNanos(n uint64) uint64 {
+	scale := uint64(1)
 	switch {
-	case n == 0:
-		return 0
 	case n < 1_000_000_000_000:
-		return n * 1_000_000_000
+		scale = 1_000_000_000
 	case n < 1_000_000_000_000_000:
-		return n * 1_000_000
+		scale = 1_000_000
 	case n < 1_000_000_000_000_000_000:
-		return n * 1_000
-	default:
-		return n
+		scale = 1_000
 	}
+	if n > math.MaxInt64/scale {
+		return 0
+	}
+	return n * scale
 }
 
 func asExactInt64(v any) (int64, bool) {

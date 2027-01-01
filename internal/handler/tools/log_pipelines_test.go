@@ -3,6 +3,7 @@ package tools
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -425,5 +426,73 @@ func TestRollbackLogPipeline_DryRunAndApply(t *testing.T) {
 	}
 	if successJSON(t, textContent(t, live))["version"] != float64(4) {
 		t.Fatalf("expected new version 4, got %s", textContent(t, live))
+	}
+}
+
+func TestScaleTimestampNanos(t *testing.T) {
+	for in, want := range map[uint64]uint64{
+		0:                         0,
+		1_798_419_600:             1_798_419_600_000_000_000,
+		1_798_419_600_000:         1_798_419_600_000_000_000,
+		1_798_419_600_000_000:     1_798_419_600_000_000_000,
+		1_798_419_600_000_000_000: 1_798_419_600_000_000_000,
+		999_999_999_999:           0,
+		999_999_999_999_999:       0,
+		999_999_999_999_999_999:   0,
+	} {
+		if got := scaleTimestampNanos(in); got != want {
+			t.Errorf("scaleTimestampNanos(%d) = %d, want %d", in, got, want)
+		}
+	}
+}
+
+func TestPreviewLogPipeline_RejectsATimestampThatDoesNotFit(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	res, err := h.handlePreviewLogPipeline(testCtx(), makeToolRequest("signoz_preview_log_pipeline", map[string]any{
+		"pipelines": []any{}, "logs": []any{map[string]any{"body": "x", "timestamp": "999999999999999999"}},
+	}))
+	assertCode(t, res, err, CodeValidationFailed)
+	if len(requests()) != 0 {
+		t.Fatalf("unexpected requests %+v", requests())
+	}
+}
+
+func TestApplyLogPipeline_DetectsAChangePublishedMeanwhile(t *testing.T) {
+	for name, tc := range map[string]struct {
+		versions []int // latest version at each read
+		applied  int
+		want     string
+	}{
+		"before the write": {versions: []int{4, 5}, want: CodeConflict},
+		"during the write": {versions: []int{4, 4}, applied: 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reads := 0
+			h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+				version := tc.applied
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/preview"):
+					_, _ = w.Write([]byte(`{"status":"success","data":{"logs":[],"collectorLogs":[]}}`))
+					return
+				case r.Method == http.MethodGet:
+					version = tc.versions[reads]
+					reads++
+				}
+				_, _ = w.Write([]byte(`{"status":"success","data":{"version":` + strconv.Itoa(version) + `,"history":[],"pipelines":[{"id":"p1","orderId":1,"name":"Nginx","alias":"nginx","enabled":true,"filter":{"op":"AND","items":[]},"config":[]}]}}`))
+			})
+			res, err := h.handleApplyLogPipeline(testCtx(), makeToolRequest("signoz_apply_log_pipeline", map[string]any{"action": "disable", "pipelineId": "p1", "dryRun": false}))
+			if tc.want != "" {
+				assertCode(t, res, err, tc.want)
+				for _, r := range requests() {
+					if r.Method == http.MethodPost && r.Path == "/api/v1/logs/pipelines" {
+						t.Fatal("the newer version was replaced")
+					}
+				}
+				return
+			}
+			if notes := assertSuccess(t, res, err)["notes"].([]any); !strings.Contains(notes[0].(string), "version 5") {
+				t.Fatalf("notes do not name the replaced version: %v", notes)
+			}
+		})
 	}
 }

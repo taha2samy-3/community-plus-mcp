@@ -128,7 +128,7 @@ func (h *Handler) handleDeleteCollectorSecret(ctx context.Context, req mcp.CallT
 func (h *Handler) handleExportCollectorSettings(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
 	signal := ""
-	if stringValue(args["signal"]) != "" {
+	if args["signal"] != nil {
 		var failure *mcp.CallToolResult
 		if signal, failure = collectorSignalArg(args); failure != nil {
 			return failure, nil

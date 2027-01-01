@@ -53,7 +53,7 @@ func (h *Handler) RegisterLogPipelineHandlers(s *mcp.Server) {
 		mcp.WithString("pipelineId", mcp.Description("Target pipeline id, alias, or name for enable, disable, or delete.")),
 		mcp.WithArray("orderIds", mcp.WithStringItems(), mcp.Description("Complete ordered list of existing pipeline ids, aliases, or names for action='reorder'.")),
 		mcp.WithString("orderId", intOrStringType(), mcp.Description("1-based position to place the upserted pipeline in run order.")),
-		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current version expected before applying. Fails with conflict if SigNoz has moved to another version.")),
+		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current version expected before applying. Fails with conflict if SigNoz has moved to another version. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.")),
 		mcp.WithString("dryRun", mcp.DefaultString("true"), boolOrStringType(), mcp.Description("When true (default), validates, simulates, and returns the diff without saving.")),
 		mcp.WithString("filter", mcp.Description(logsFilterParamDescription)),
 		mcp.WithString("service", mcp.Description(searchLogsServiceParamDescription)),
@@ -67,7 +67,7 @@ func (h *Handler) RegisterLogPipelineHandlers(s *mcp.Server) {
 		mcp.WithString("searchContext", mcp.Description(searchContextParamDescription)),
 		mcp.WithDescription("Restore log pipelines from an earlier saved configuration version as a new version so history stays intact. Defaults to dryRun=true to inspect the diff before publishing."),
 		mcp.WithString("version", mcp.Required(), intOrStringType(), mcp.Description("Saved configuration version number to restore (1 to 127).")),
-		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current latest version expected before rolling back. Fails with conflict if another change landed.")),
+		mcp.WithString("expectedVersion", intOrStringType(), mcp.Description("Current latest version expected before rolling back. Fails with conflict if another change landed. SigNoz cannot lock the version, so a change in the same instant is reported in notes instead.")),
 		mcp.WithString("dryRun", mcp.DefaultString("true"), boolOrStringType(), mcp.Description("When true (default), returns the diff without publishing the rollback.")),
 	)
 	h.addTool(s, rollbackTool, h.handleRollbackLogPipeline)
@@ -155,6 +155,9 @@ func (h *Handler) handlePreviewLogPipeline(ctx context.Context, req mcp.CallTool
 	if providedLogs {
 		sampleLogs = make([]map[string]any, 0, len(providedLogsSlice))
 		for _, rawLog := range providedLogsSlice {
+			if err := validateProvidedTimestamp(rawLog); err != nil {
+				return errorWithCode(CodeValidationFailed, err.Error()), nil
+			}
 			sampleLogs = append(sampleLogs, normalizeProvidedLog(rawLog))
 		}
 	} else {
@@ -258,11 +261,7 @@ func (h *Handler) handleApplyLogPipeline(ctx context.Context, req mcp.CallToolRe
 		return errResult, nil
 	}
 	if hasExpectedVersion && current.Version != expectedVersion {
-		return errorWithStructuredContent(
-			CodeConflict,
-			fmt.Sprintf("Log pipeline version conflict: expected %d, current version is %d. Re-read with signoz_list_log_pipelines and retry.", expectedVersion, current.Version),
-			map[string]any{"expectedVersion": expectedVersion, "currentVersion": current.Version},
-		), nil
+		return logPipelineConflict(expectedVersion, current.Version), nil
 	}
 
 	next, err := computeNextPipelines(action, args, current.Pipelines)
@@ -355,6 +354,9 @@ func (h *Handler) handleApplyLogPipeline(ctx context.Context, req mcp.CallToolRe
 		slog.Int("previousVersion", current.Version),
 		slog.Int("pipelines", len(postable)))
 
+	if errResult := h.checkLogPipelineVersion(ctx, client, current.Version); errResult != nil {
+		return errResult, nil
+	}
 	respBody, err := client.ApplyLogPipelines(ctx, payload)
 	if err != nil {
 		h.logUpstreamFailure(ctx, "Failed to apply log pipelines", err)
@@ -367,6 +369,7 @@ func (h *Handler) handleApplyLogPipeline(ctx context.Context, req mcp.CallToolRe
 		return upstreamResponseError("SigNoz accepted the apply request but returned an unreadable response shape; check signoz_list_log_pipelines before retrying"), nil
 	}
 
+	notes = append(notes, concurrentPublishNotes(current.Version, applied.Version)...)
 	notes = append(notes, "New version saved. Poll signoz_list_log_pipelines to confirm collectors report deployStatus=deployed, then query fresh logs with signoz_search_logs.")
 	return jsonStructuredResult(map[string]any{
 		"dryRun":          false,
@@ -381,6 +384,33 @@ func (h *Handler) handleApplyLogPipeline(ctx context.Context, req mcp.CallToolRe
 		"preview":         preview,
 		"notes":           notes,
 	})
+}
+
+func logPipelineConflict(expected, current int) *mcp.CallToolResult {
+	return errorWithStructuredContent(
+		CodeConflict,
+		fmt.Sprintf("Log pipeline version conflict: expected %d, current version is %d. Re-read with signoz_list_log_pipelines and retry.", expected, current),
+		map[string]any{"expectedVersion": expected, "currentVersion": current},
+	)
+}
+
+// SigNoz has no conditional write, so this only narrows the time in which another change can be replaced.
+func (h *Handler) checkLogPipelineVersion(ctx context.Context, client signozclient.Client, version int) *mcp.CallToolResult {
+	latest, errResult := h.fetchLogPipelineState(ctx, client, "latest")
+	if errResult != nil {
+		return errResult
+	}
+	if latest.Version != version {
+		return logPipelineConflict(version, latest.Version)
+	}
+	return nil
+}
+
+func concurrentPublishNotes(previous, published int) []string {
+	if published <= previous+1 {
+		return nil
+	}
+	return []string{fmt.Sprintf("Warning: another change was published at the same time and is replaced by this one. Compare version %d with signoz_list_log_pipelines and add back what is missing.", published-1)}
 }
 
 func (h *Handler) handleRollbackLogPipeline(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -425,11 +455,7 @@ func (h *Handler) handleRollbackLogPipeline(ctx context.Context, req mcp.CallToo
 		return errResult, nil
 	}
 	if hasExpectedVersion && current.Version != expectedVersion {
-		return errorWithStructuredContent(
-			CodeConflict,
-			fmt.Sprintf("Log pipeline version conflict: expected %d, current version is %d. Re-read with signoz_list_log_pipelines and retry.", expectedVersion, current.Version),
-			map[string]any{"expectedVersion": expectedVersion, "currentVersion": current.Version},
-		), nil
+		return logPipelineConflict(expectedVersion, current.Version), nil
 	}
 
 	target, errResult := h.fetchLogPipelineState(ctx, client, targetVersion)
@@ -475,6 +501,9 @@ func (h *Handler) handleRollbackLogPipeline(ctx context.Context, req mcp.CallToo
 	if err != nil {
 		return InternalErrorResult("failed to marshal rollback payload: " + err.Error()), nil
 	}
+	if errResult := h.checkLogPipelineVersion(ctx, client, current.Version); errResult != nil {
+		return errResult, nil
+	}
 	respBody, err := client.ApplyLogPipelines(ctx, payload)
 	if err != nil {
 		h.logUpstreamFailure(ctx, "Failed to roll back log pipelines", err, slog.String("targetVersion", targetVersion))
@@ -486,6 +515,7 @@ func (h *Handler) handleRollbackLogPipeline(ctx context.Context, req mcp.CallToo
 			slog.String("response", logpkg.TruncBody(respBody)))
 		return upstreamResponseError("SigNoz accepted the rollback request but returned an unreadable response shape; check signoz_list_log_pipelines before retrying"), nil
 	}
+	notes = append(notes, concurrentPublishNotes(current.Version, applied.Version)...)
 	notes = append(notes, "Rollback published as a new version. Poll signoz_list_log_pipelines to confirm collectors report deployStatus=deployed.")
 	return jsonStructuredResult(map[string]any{
 		"dryRun":          false,
