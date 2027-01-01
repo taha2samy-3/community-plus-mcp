@@ -1,5 +1,7 @@
 # Releasing
 
+> This is the release process of the original SigNoz MCP server. This fork has no `dockerbuildci`: the `publish` job in [ci](.github/workflows/ci.yaml) publishes `ghcr.io/taha2samy-3/community-plus-mcp` for every push to `main`.
+
 ## Versions
 
 - The version is `.version` in [`manifest.json`](manifest.json) and [`server.json`](server.json), with no `v` prefix: `0.20.0`. `server.json` also pins the image tag the MCP Registry lists. Its `remotes` list one hosted URL per SigNoz Cloud region; edit them by hand when a region is added, since the release workflows change only the version and image tag.
@@ -14,7 +16,7 @@
 2. Review the [SigNoz test target](#signoz-test-target), skills and docs changes. Select **Approve workflows to run** in the PR merge box when prompted. Wait for `e2e` to pass on the latest commit before merging.
 3. [Create the release](https://github.com/SigNoz/signoz-mcp-server/releases/new) in the GitHub UI: tag `v<version>` on the merge commit, title `v<version>`, generated release notes, and "Set as a pre-release" for a pre-release version. Publish it.
 4. The tag runs two workflows:
-   - [dockerbuildci](.github/workflows/dockerbuildci.yaml) publishes the release image and the committed `server.json` registry entry, then runs [`scripts/chart.sh`](scripts/chart.sh) to open the version bump PR on SigNoz/charts. Re-run the workflow on the tag to retry. It skips completed registry and chart updates.
+   - `dockerbuildci` publishes the release image and the committed `server.json` registry entry, then runs [`scripts/chart.sh`](scripts/chart.sh) to open the version bump PR on SigNoz/charts. Re-run the workflow on the tag to retry. It skips completed registry and chart updates.
    - [binarybuildci](.github/workflows/binarybuildci.yaml) builds the linux and darwin binaries with GoReleaser and attaches their `tar.gz` archives and a checksums file to the release.
 5. Review and merge the chart PR on SigNoz/charts.
 6. The [post-release](.github/workflows/post-release.yaml) workflow runs on the published release. If `manifest.json`, `server.json` or `CHANGELOG.md` on `main` do not match the tag, it opens a `chore: post-release v<version>` PR to fix them; otherwise it does nothing.

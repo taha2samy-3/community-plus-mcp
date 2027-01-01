@@ -254,7 +254,13 @@ mv "$(go env GOPATH)/bin/server" "$(go env GOPATH)/bin/signoz-mcp-server"
 
 ### Docker
 
-Docker images are available on [Docker Hub](https://hub.docker.com/r/signoz/signoz-mcp-server/tags):
+The image of this fork has the collector tools and follows `main`:
+
+```bash
+docker pull ghcr.io/taha2samy-3/community-plus-mcp:latest
+```
+
+The original server, without these tools, is on [Docker Hub](https://hub.docker.com/r/signoz/signoz-mcp-server/tags):
 
 ```bash
 docker pull signoz/signoz-mcp-server:latest

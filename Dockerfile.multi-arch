@@ -6,8 +6,10 @@ LABEL io.modelcontextprotocol.server.name="io.github.SigNoz/signoz-mcp-server"
 WORKDIR /usr/local/signoz-mcp-server
 
 ARG OS="linux"
-ARG ARCH
+ARG TARGETARCH
+ARG ARCH=${TARGETARCH}
 
+COPY LICENSE ./
 COPY ./target/${OS}-${ARCH}/signoz-mcp-server /usr/local/bin/signoz-mcp-server
 
 ENTRYPOINT ["/usr/local/bin/signoz-mcp-server"]
