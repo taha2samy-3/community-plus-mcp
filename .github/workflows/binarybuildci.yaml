@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build:
+    if: github.repository == 'SigNoz/signoz-mcp-server'
     runs-on: ubuntu-latest
     steps:
       - name: self-checkout

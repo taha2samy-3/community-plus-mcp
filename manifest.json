@@ -240,7 +240,7 @@
     },
     {
       "name": "signoz_get_collector_cluster",
-      "description": "Read one collector cluster, the state of each collector and the configuration history, with the YAML of one version on request"
+      "description": "Read one collector cluster, the machine and state of each collector and the configuration history, with the YAML of one version on request"
     },
     {
       "name": "signoz_create_collector_cluster",
@@ -259,40 +259,52 @@
       "description": "Replace the token of a collector cluster and disconnect its collectors"
     },
     {
+      "name": "signoz_get_collector_changes",
+      "description": "List what collectors of a cluster get with the next apply, with each pipeline before and after"
+    },
+    {
+      "name": "signoz_get_collector_telemetry",
+      "description": "Read what collectors received, sent, failed and dropped, with their CPU, memory and disk queue"
+    },
+    {
+      "name": "signoz_get_collector_install_command",
+      "description": "Return the command that installs a managed collector on Kubernetes, Linux, Docker or Windows"
+    },
+    {
       "name": "signoz_apply_collector_cluster",
       "description": "Push the saved sources and pipelines to the collectors of a cluster, or restore an earlier version"
     },
     {
       "name": "signoz_list_collector_sources",
-      "description": "List the Prometheus endpoints that managed collectors scrape"
+      "description": "List what managed collectors read: Prometheus endpoints, log files, machines, Kubernetes, databases and web servers"
     },
     {
       "name": "signoz_get_collector_source",
-      "description": "Check whether a scrape source delivers metrics, with the state of each target and recent values"
+      "description": "Check whether a collector source delivers data, with the state of each Prometheus target or what collectors received from it"
     },
     {
       "name": "signoz_create_collector_source",
-      "description": "Add a Prometheus endpoint for the collectors of one or more clusters"
+      "description": "Add a Prometheus endpoint, log files, a machine, Kubernetes data, a database or a web server for the collectors of one or more clusters"
     },
     {
       "name": "signoz_update_collector_source",
-      "description": "Change a scrape source, with omitted fields kept"
+      "description": "Change a collector source, with omitted fields kept"
     },
     {
       "name": "signoz_delete_collector_source",
-      "description": "Permanently delete a scrape source"
+      "description": "Permanently delete a collector source"
     },
     {
       "name": "signoz_list_collector_pipelines",
-      "description": "List the rules that managed collectors run on logs, metrics or traces, in run order, with their state in each cluster"
+      "description": "List the pipelines that managed collectors run on logs, metrics or traces, in run order, with their filter, steps and state in each cluster"
     },
     {
       "name": "signoz_preview_collector_pipeline",
-      "description": "Run collector rules on stored telemetry without saving and show each sample before and after"
+      "description": "Run collector pipeline steps on stored telemetry without saving and show what each step drops and samples before and after"
     },
     {
       "name": "signoz_create_collector_pipeline",
-      "description": "Save rules that drop, sample, redact or reshape logs, metrics or traces in the collectors"
+      "description": "Save a filter and steps that parse, change, mask, drop or sample logs, metrics or traces in the collectors"
     },
     {
       "name": "signoz_update_collector_pipeline",

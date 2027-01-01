@@ -16,7 +16,9 @@ const (
 )
 
 const savedLogPipelines = `{"status":"success","data":[{"id":"` + testPipelineID + `","signal":"logs","name":"noise","description":"old","enabled":true,
-	"allClusters":false,"clusterIds":["` + testClusterID + `"],"logRules":[{"type":"drop_log","service":"web"}],"clusters":[],"createdBy":"a"}]}`
+	"allClusters":false,"clusterIds":["` + testClusterID + `"],"filter":"service.name = 'web'","steps":[{"type":"drop","where":"http.route = '/health'"}],"clusters":[],"createdBy":"a"}]}`
+
+var savedSteps = []any{map[string]any{"type": "drop", "where": "http.route = '/health'"}}
 
 func requestBody(t *testing.T, r recordedRequest) map[string]any {
 	t.Helper()
@@ -131,24 +133,136 @@ func TestUpdateCollectorSource_MergesSpec(t *testing.T) {
 	assertCode(t, res, err, CodeValidationFailed)
 }
 
-func TestCollectorPipelines_RejectRulesThatSigNozWouldMisread(t *testing.T) {
+func TestCreateCollectorSource_ChecksTheFieldsOfItsKind(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"` + testSourceID + `"}}`))
+	})
+	call := func(args map[string]any) (*mcp.CallToolResult, error) {
+		args["name"] = "app"
+		return h.handleCreateCollectorSource(testCtx(), makeToolRequest("signoz_create_collector_source", args))
+	}
+	for name, args := range map[string]map[string]any{
+		"no kind":                 {"spec": map[string]any{"targets": []any{"a:1"}}},
+		"unknown kind":            {"kind": "oracle"},
+		"other kind's field":      {"kind": "log_files", "spec": map[string]any{"targets": []any{"a:1"}}},
+		"settings where are none": {"kind": "kubernetes_events", "spec": map[string]any{"namespaces": []any{"a"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := call(args)
+			assertCode(t, res, err, CodeValidationFailed)
+		})
+	}
+	if len(requests()) != 0 {
+		t.Fatalf("invalid sources reached SigNoz: %+v", requests())
+	}
+
+	res, err := call(map[string]any{"kind": "log_files", "clusterIds": []any{testClusterID}, "spec": map[string]any{"paths": []any{"/var/log/app/*.log"}}})
+	assertSuccess(t, res, err)
+	want := map[string]any{"name": "app", "kind": "log_files", "clusterIds": []any{testClusterID}, "spec": map[string]any{"paths": []any{"/var/log/app/*.log"}}}
+	if got := requestBody(t, requests()[0]); !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestGetCollectorSource_UsesTelemetryWithoutAScrapeStatus(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/telemetry") {
+			_, _ = w.Write([]byte(`{"status":"success","data":{"window":"1h","sources":[{"sourceId":"` + testSourceID + `","received":5},{"sourceId":"other","received":9}]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"` + testSourceID + `","kind":"log_files","name":"app","spec":{}}}`))
+	})
+	call := func(args map[string]any) (*mcp.CallToolResult, error) {
+		args["id"] = testSourceID
+		return h.handleGetCollectorSource(testCtx(), makeToolRequest("signoz_get_collector_source", args))
+	}
+	res, err := call(map[string]any{"timeRange": "1h"})
+	rows := assertSuccess(t, res, err)["telemetry"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["received"] != float64(5) {
+		t.Fatalf("got %v, want only the rows of the source", rows)
+	}
+	if got := requests()[1]; got.Path != "/api/v1/collectors/telemetry" {
+		t.Fatalf("unexpected request %+v", got)
+	}
+	res, err = call(map[string]any{"cluster": "prod"})
+	assertCode(t, res, err, CodeValidationFailed)
+}
+
+func TestGetCollectorChanges_LeavesTheGeneratedSettingsOut(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"fromVersion":2,"toVersion":0,"changes":[{"kind":"source","action":"added","name":"app"}],"rounds":[1,5],"fromYaml":"a","toYaml":"b"}}`))
+	})
+	res, err := h.handleGetCollectorChanges(testCtx(), makeToolRequest("signoz_get_collector_changes", map[string]any{"id": testClusterID}))
+	out := assertSuccess(t, res, err)
+	if len(out["changes"].([]any)) != 1 || out["fromYaml"] != nil || out["toYaml"] != nil {
+		t.Fatalf("unexpected changes %v", out)
+	}
+	if got := requests()[0]; got.Method != http.MethodGet || got.Path != "/api/v1/collectors/clusters/"+testClusterID+"/changes" {
+		t.Fatalf("unexpected request %+v", got)
+	}
+}
+
+func TestGetCollectorTelemetry_ReportsAQueryThatFailed(t *testing.T) {
+	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"signals":[],"error":"timeout"}}`))
+	})
+	res, err := h.handleGetCollectorTelemetry(testCtx(), makeToolRequest("signoz_get_collector_telemetry", map[string]any{"clusterId": testClusterID}))
+	assertCode(t, res, err, CodeUpstreamError)
+}
+
+func TestGetCollectorInstallCommand(t *testing.T) {
+	h, _ := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	call := func(args map[string]any) (*mcp.CallToolResult, error) {
+		return h.handleGetCollectorInstallCommand(testCtx(), makeToolRequest("signoz_get_collector_install_command", args))
+	}
+	for platform, want := range map[string]string{
+		"kubernetes": "curl -fsSL -H 'Authorization: Bearer CLUSTER_TOKEN' 'https://signoz.example.com/api/v1/collectors/opamp/install?platform=kubernetes&url=https%3A%2F%2Fsignoz.example.com' | kubectl apply -f -",
+		"linux":      "curl -fsSL -H 'Authorization: Bearer CLUSTER_TOKEN' 'https://signoz.example.com/api/v1/collectors/opamp/install?access=machine&platform=linux&role=machine&url=https%3A%2F%2Fsignoz.example.com' | sudo sh",
+	} {
+		res, err := call(map[string]any{"platform": platform, "signozUrl": "https://signoz.example.com/", "onlyThisMachine": true})
+		if got := assertSuccess(t, res, err)["command"]; got != want {
+			t.Fatalf("got %v\nwant %s", got, want)
+		}
+	}
+	for name, address := range map[string]string{
+		"shell":  "https://signoz.example.com/';reboot;'",
+		"login":  "https://user:pass@signoz.example.com",
+		"scheme": "ftp://signoz.example.com",
+	} {
+		t.Run(name, func(t *testing.T) {
+			res, err := call(map[string]any{"platform": "linux", "signozUrl": address})
+			assertCode(t, res, err, CodeValidationFailed)
+		})
+	}
+}
+
+func TestCollectorPipelines_RejectStepsThatSigNozWouldMisread(t *testing.T) {
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-	for name, rule := range map[string]map[string]any{
-		"misspelled condition": {"type": "drop_log", "service": "web", "bodymatch": "health"},
-		"other signal":         {"type": "drop_span", "service": "web"},
-		"other signal's field": {"type": "drop_log", "nameMatch": "GET"},
-		"other rule's field":   {"type": "drop_log", "pattern": "GET /health"},
-		"percent on a drop":    {"type": "drop_log", "samplePercent": 10},
+	for name, test := range map[string]struct {
+		signal string
+		step   map[string]any
+	}{
+		"misspelled condition":   {"logs", map[string]any{"type": "drop", "Where": "a = 'b'"}},
+		"old rule":               {"logs", map[string]any{"type": "drop_log", "service": "web"}},
+		"other signal":           {"logs", map[string]any{"type": "rename_metric", "fields": []any{map[string]any{"from": "a", "to": "b"}}}},
+		"other step's field":     {"logs", map[string]any{"type": "drop", "pattern": "GET /health"}},
+		"condition on a sample":  {"logs", map[string]any{"type": "sample", "where": "a = 'b'", "percent": 10}},
+		"trace limit on logs":    {"logs", map[string]any{"type": "sample", "percent": 10, "maxSpansPerSecond": 5}},
+		"combine on logs":        {"logs", map[string]any{"type": "remove", "combine": "sum"}},
+		"misspelled row":         {"traces", map[string]any{"type": "set", "fields": []any{map[string]any{"field": "a", "value": "b"}}}},
+		"value in a rename":      {"traces", map[string]any{"type": "rename", "fields": []any{map[string]any{"from": "a", "value": "b"}}}},
+		"sample rule without %":  {"traces", map[string]any{"type": "sample", "rules": []any{map[string]any{"where": "a = 'b'"}}}},
+		"row that is not object": {"traces", map[string]any{"type": "remove", "fields": []any{"a"}}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			res, err := h.handleCreateCollectorPipeline(testCtx(), makeToolRequest("signoz_create_collector_pipeline", map[string]any{
-				"signal": "logs", "name": "noise", "allClusters": true, "rules": []any{rule},
+				"signal": test.signal, "name": "noise", "allClusters": true, "steps": []any{test.step},
 			}))
 			assertCode(t, res, err, CodeValidationFailed)
 		})
 	}
 	if len(requests()) != 0 {
-		t.Fatalf("invalid rules reached SigNoz: %+v", requests())
+		t.Fatalf("invalid steps reached SigNoz: %+v", requests())
 	}
 }
 
@@ -158,7 +272,7 @@ func TestCreateCollectorPipeline_NeedsAnExplicitClusterChoice(t *testing.T) {
 		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"` + testPipelineID + `"}}`))
 	})
 	call := func(extra map[string]any) (*mcp.CallToolResult, error) {
-		args := map[string]any{"signal": "metrics", "name": "cheap", "rules": `[{"type":"drop_metric","match":"go_.*"}]`}
+		args := map[string]any{"signal": "metrics", "name": "cheap", "filter": "metric_name LIKE 'go_%'", "steps": `[{"type":"drop"}]`}
 		for key, value := range extra {
 			args[key] = value
 		}
@@ -179,7 +293,7 @@ func TestCreateCollectorPipeline_NeedsAnExplicitClusterChoice(t *testing.T) {
 	}
 	want := map[string]any{
 		"signal": "metrics", "name": "cheap", "enabled": true, "allClusters": false, "clusterIds": []any{testClusterID},
-		"metricRules": []any{map[string]any{"type": "drop_metric", "match": "go_.*"}},
+		"filter": "metric_name LIKE 'go_%'", "steps": []any{map[string]any{"type": "drop"}},
 	}
 	if got := requestBody(t, requests()[0]); !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
@@ -203,7 +317,7 @@ func TestUpdateCollectorPipeline(t *testing.T) {
 	assertSuccess(t, res, err)
 	want := map[string]any{
 		"name": "noise", "description": "new", "enabled": true, "allClusters": false, "clusterIds": []any{testClusterID},
-		"logRules": []any{map[string]any{"type": "drop_log", "service": "web"}},
+		"filter": "service.name = 'web'", "steps": savedSteps,
 	}
 	if got := requests()[2]; got.Method != http.MethodPut || !reflect.DeepEqual(requestBody(t, got), want) {
 		t.Fatalf("got %s %s, want PUT %v", got.Method, got.Body, want)
@@ -219,7 +333,7 @@ func TestPreviewCollectorPipeline(t *testing.T) {
 			_, _ = w.Write([]byte(savedLogPipelines))
 			return
 		}
-		_, _ = w.Write([]byte(`{"status":"success","data":{"beforeCount":2,"afterCount":1,"droppedCount":1,"diffs":[],"generatedYaml":"y","notes":["older"]}}`))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"unit":"logs","total":2,"arrived":2,"stored":1,"steps":[],"samples":[],"generatedYaml":"y","notes":["older"]}}`))
 	})
 	call := func(args map[string]any) (*mcp.CallToolResult, error) {
 		return h.handlePreviewCollectorPipeline(testCtx(), makeToolRequest("signoz_preview_collector_pipeline", args))
@@ -227,21 +341,28 @@ func TestPreviewCollectorPipeline(t *testing.T) {
 
 	res, err := call(map[string]any{"signal": "logs", "id": testPipelineID, "timeRange": "1h"})
 	out := assertSuccess(t, res, err)
-	if out["droppedCount"] != float64(1) || out["generatedYaml"] != nil || !reflect.DeepEqual(out["notes"], []any{"older"}) {
+	if out["stored"] != float64(1) || out["generatedYaml"] != nil || !reflect.DeepEqual(out["notes"], []any{"older"}) {
 		t.Fatalf("unexpected preview %v", out)
 	}
 	want := map[string]any{
 		"window": "1h", "limit": float64(10), "clusterIds": []any{testClusterID},
 		"pipeline": map[string]any{"id": testPipelineID, "name": "noise"},
-		"rules":    []any{map[string]any{"type": "drop_log", "service": "web"}},
+		"filter":   "service.name = 'web'", "steps": savedSteps,
 	}
 	if got := requests()[1]; got.Path != "/api/v1/collectors/preview/logs" || !reflect.DeepEqual(requestBody(t, got), want) {
 		t.Fatalf("got %s %s, want %v", got.Path, got.Body, want)
 	}
 
+	res, err = call(map[string]any{"signal": "logs", "id": testPipelineID, "filter": "", "sampleFilter": "level = 'x'", "steps": []any{map[string]any{"type": "parse", "format": "json"}}})
+	assertSuccess(t, res, err)
+	got := requestBody(t, requests()[3])
+	if got["filter"] != "" || got["search"] != "level = 'x'" || !reflect.DeepEqual(got["steps"], []any{map[string]any{"type": "parse", "format": "json"}}) {
+		t.Fatalf("draft does not replace what is saved: %v", got)
+	}
+
 	for name, args := range map[string]map[string]any{
 		"nothing to test":   {"signal": "logs"},
-		"filter on metrics": {"signal": "metrics", "filter": "a = 'b'", "rules": []any{map[string]any{"type": "drop_metric", "match": "x"}}},
+		"only a new filter": {"signal": "logs", "filter": "a = 'b'"},
 		"unknown window":    {"signal": "logs", "id": testPipelineID, "timeRange": "2d"},
 		"large limit":       {"signal": "logs", "id": testPipelineID, "limit": 51},
 	} {

@@ -15,7 +15,7 @@ func (h *Handler) RegisterCollectorSettingsHandlers(s *mcp.Server) {
 
 	h.addTool(s, mcp.NewTool("signoz_list_collector_secrets", "List collector secrets",
 		withReadOnlyToolAnnotations(), search,
-		mcp.WithDescription("List the names, kinds and files of the secrets that scrape sources can use, and which sources use them. SigNoz never returns values. Needs SigNoz Community Plus and an admin key."),
+		mcp.WithDescription("List the names, kinds and files of the secrets that sources can use, and which sources use them. SigNoz never returns values. Needs SigNoz Community Plus and an admin key."),
 	), h.handleListCollectorSecrets)
 	h.addTool(s, mcp.NewTool("signoz_create_collector_secret", "Create a collector secret",
 		withCreateToolAnnotations(), search,
@@ -23,7 +23,7 @@ func (h *Handler) RegisterCollectorSettingsHandlers(s *mcp.Server) {
 		mcp.WithString("kind", mcp.Required(), mcp.Enum("k8s", "ui"), mcp.Description("k8s names a file that a Kubernetes Secret mounts in the collector and holds no value. ui stores an encrypted value in SigNoz.")),
 		mcp.WithString("fileName", mcp.Required(), mcp.Description("Plain file name of the secret in the collector, such as redis-token.")),
 		mcp.WithString("value", mcp.Description("Value of a ui secret. "+collectorSecretValueWarning)),
-		mcp.WithDescription("Add a secret for the authentication of a scrape source. Prefer kind k8s, which keeps the value out of this conversation. A ui value can also be entered in SigNoz under Settings > Collectors."),
+		mcp.WithDescription("Add a secret for the login of a source. Prefer kind k8s, which keeps the value out of this conversation. A ui value can also be entered in SigNoz under Settings > Collectors."),
 	), h.handleCreateCollectorSecret)
 	h.addTool(s, mcp.NewTool("signoz_update_collector_secret", "Replace a collector secret value",
 		withUpdateToolAnnotations(), search, id,

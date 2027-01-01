@@ -21,6 +21,7 @@ func (h *Handler) RegisterAllToolHandlers(s *mcp.Server) {
 	h.RegisterLogsHandlers(s)
 	h.RegisterLogPipelineHandlers(s)
 	h.RegisterCollectorClusterHandlers(s)
+	h.RegisterCollectorInstallHandler(s)
 	h.RegisterCollectorSourceHandlers(s)
 	h.RegisterCollectorPipelineHandlers(s)
 	h.RegisterCollectorSettingsHandlers(s)
