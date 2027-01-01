@@ -111,7 +111,7 @@ func followCursor(t *testing.T, page func(cursor string) map[string]any) []map[s
 	t.Helper()
 	var pages []map[string]any
 	cursor := ""
-	for range 100 {
+	for range 200 {
 		result := page(cursor)
 		pages = append(pages, result)
 		next, _ := result["nextCursor"].(string)
@@ -120,7 +120,7 @@ func followCursor(t *testing.T, page func(cursor string) map[string]any) []map[s
 		}
 		cursor = next
 	}
-	t.Fatalf("tools/list returned a nextCursor on 100 pages in a row")
+	t.Fatalf("tools/list returned a nextCursor on 200 pages in a row")
 	return nil
 }
 

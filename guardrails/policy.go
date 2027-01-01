@@ -68,6 +68,8 @@ var HandWrittenUpstreamRoutes = []string{
 	// SigNoz Community Plus only.
 	"/api/v1/collectors/clusters",
 	"/api/v1/collectors/clusters/%s",
+	"/api/v1/collectors/clusters/%s/apply?%s",
+	"/api/v1/collectors/clusters/%s/changes?%s",
 	"/api/v1/collectors/clusters/%s/token",
 	"/api/v1/collectors/clusters/%s/versions",
 	"/api/v1/collectors/pipelines",
@@ -82,6 +84,7 @@ var HandWrittenUpstreamRoutes = []string{
 	"/api/v1/collectors/sources",
 	"/api/v1/collectors/sources/%s",
 	"/api/v1/collectors/sources/%s/status?%s",
+	"/api/v1/collectors/telemetry?%s",
 	"/api/v1/dependency_graph",
 	"/api/v1/logs/pipelines",
 	"/api/v1/logs/pipelines/%s",
@@ -296,8 +299,17 @@ var ParameterVocabulary = map[string]string{
 	"pipelines": "draft log pipelines to simulate in place of the saved ones",
 	"version":   "the saved configuration version to read",
 
-	"rules":      "the draft collector rules to test",
-	"clusterIds": "the IDs of the collector clusters whose data is read",
+	"steps":        "the draft collector pipeline steps to test",
+	"clusterIds":   "the IDs of the collector clusters whose data is read",
+	"clusterId":    "the ID of the one collector cluster whose data is read",
+	"collector":    "the instance UID of one collector",
+	"sampleFilter": "a filter expression that only chooses the samples of a preview",
+
+	"platform":        "where a new collector runs",
+	"signozUrl":       "the SigNoz URL that a new collector reaches",
+	"access":          "who can send data to a new collector",
+	"onlyThisMachine": "whether a new collector leaves sources with an address to another one",
+	"readHost":        "whether a collector in a container reads the data of its machine",
 
 	"spanId":          "the span within a trace to open or use as the starting point for a list",
 	"scope":           "which spans in the trace tree to list relative to the selected span, or all spans",

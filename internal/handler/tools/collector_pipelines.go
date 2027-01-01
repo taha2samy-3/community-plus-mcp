@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/SigNoz/signoz-mcp-server/internal/client"
 	mcp "github.com/SigNoz/signoz-mcp-server/internal/mcpcontract"
@@ -17,112 +16,6 @@ const (
 	maxCollectorPreviewLimit       = 50
 )
 
-type collectorRuleSet struct {
-	key   string
-	types []string
-	// fields are those that SigNoz reads for each type. It ignores the others.
-	fields map[string][]string
-}
-
-func newCollectorRuleSet(key string, conditions []string, rules ...[]string) collectorRuleSet {
-	set := collectorRuleSet{key: key, fields: map[string][]string{}}
-	for _, rule := range rules {
-		kind, fields := rule[0], []string{"type"}
-		for _, field := range rule[1:] {
-			if field == "conditions" {
-				fields = append(fields, conditions...)
-				continue
-			}
-			fields = append(fields, field)
-		}
-		set.types = append(set.types, kind)
-		set.fields[kind] = fields
-	}
-	return set
-}
-
-var (
-	collectorSignals = []string{"logs", "metrics", "traces"}
-
-	collectorRuleSets = map[string]collectorRuleSet{
-		"logs": newCollectorRuleSet("logRules",
-			[]string{"service", "bodyMatch", "belowSeverity", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
-			[]string{"drop_log", "conditions"},
-			[]string{"keep_log", "service", "bodyMatch", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
-			[]string{"sample_log", "samplePercent", "conditions"},
-			[]string{"hide_data", "data", "pattern"},
-			[]string{"redact_attribute", "key", "conditions"},
-			[]string{"parse_json", "key", "conditions"},
-			[]string{"parse_regex", "pattern", "key", "conditions"},
-			[]string{"set_attribute", "key", "value", "conditions"},
-			[]string{"rename_attribute", "key", "target", "conditions"},
-			[]string{"remove_attribute", "key", "conditions"},
-		),
-		"metrics": newCollectorRuleSet("metricRules", nil,
-			[]string{"drop_metric", "match"},
-			[]string{"keep_metric", "match"},
-			[]string{"drop_label", "label", "match"},
-			[]string{"keep_label", "label"},
-			[]string{"rename_label", "label", "target", "match"},
-			[]string{"set_label", "label", "value", "match"},
-		),
-		"traces": newCollectorRuleSet("traceRules",
-			[]string{"service", "nameMatch", "attribute", "attributeMatch", "attributeMin", "attributeMax"},
-			[]string{"drop_span", "conditions"},
-			[]string{"keep_span", "conditions"},
-			[]string{"tail_sample", "keepErrors", "minDurationMs", "samplePercent"},
-			[]string{"redact_attribute", "key", "conditions"},
-			[]string{"set_attribute", "key", "value", "conditions"},
-			[]string{"rename_attribute", "key", "target", "conditions"},
-			[]string{"remove_attribute", "key", "conditions"},
-		),
-	}
-)
-
-func collectorRulesField(description string, opts ...mcp.PropertyOption) mcp.ToolOption {
-	text := func(description string) map[string]any {
-		return map[string]any{"type": "string", "description": description}
-	}
-	number := func(description string) map[string]any {
-		return map[string]any{"type": "number", "description": description}
-	}
-	var types []string
-	for _, signal := range collectorSignals {
-		for _, name := range collectorRuleSets[signal].types {
-			if !slices.Contains(types, name) {
-				types = append(types, name)
-			}
-		}
-	}
-	item := map[string]any{
-		"type": "object", "required": []string{"type"}, "additionalProperties": false,
-		"properties": map[string]any{
-			"type": map[string]any{"type": "string", "enum": types, "description": "logs: drop_log, keep_log, sample_log, hide_data, parse_json, parse_regex. metrics: drop_metric, keep_metric and the *_label rules. traces: drop_span, keep_span, tail_sample. logs and traces: the *_attribute rules."},
-
-			"service":        text("logs, traces: exact service.name to match."),
-			"bodyMatch":      text("logs: regex the log text must match."),
-			"belowSeverity":  text("logs: match logs less severe than DEBUG, INFO, WARN or ERROR."),
-			"nameMatch":      text("traces: regex the span name must match."),
-			"match":          text("metrics: regex the metric name must match. Required by drop_metric and keep_metric. Not for keep_label."),
-			"attribute":      text("logs, traces: attribute the log or span must have."),
-			"attributeMatch": text("Regex the value of attribute must match."),
-			"attributeMin":   number("Lowest value of attribute to match, inclusive."),
-			"attributeMax":   number("Highest value of attribute to match, inclusive."),
-
-			"samplePercent": number("sample_log: percent of matching logs to keep, between 0 and 100. tail_sample: percent of ordinary traces to keep."),
-			"keepErrors":    map[string]any{"type": "boolean", "description": "tail_sample: keep every trace with an error."},
-			"minDurationMs": number("tail_sample: keep every trace at least this slow."),
-			"data":          text("hide_data: email, card, ipv4, secret or custom. custom needs pattern."),
-			"pattern":       text("parse_regex: regex with named groups such as (?P<status>[0-9]+). hide_data custom: regex to mask."),
-			"label":         text("metrics: label to change. keep_label: regex of the labels to keep."),
-			"key":           text("Attribute to change. parse rules read it, or the log text when it is empty."),
-			"target":        text("New name for rename rules."),
-			"value":         text("Value for set rules."),
-		},
-	}
-	return mcp.WithArray("rules", append(opts, mcp.Items(item), mcp.Description(description))...)
-}
-
 func (h *Handler) RegisterCollectorPipelineHandlers(s *mcp.Server) {
 	search := mcp.WithString("searchContext", mcp.Description(searchContextParamDescription))
 	id := mcp.WithString("id", mcp.Required(), mcp.Description(collectorPipelineIDDescription))
@@ -133,34 +26,33 @@ func (h *Handler) RegisterCollectorPipelineHandlers(s *mcp.Server) {
 	allClusters := mcp.WithString("allClusters", boolOrStringType(), mcp.Description("true runs the pipeline in every cluster, including future ones. Use either this or clusterIds."))
 	clusterIDs := mcp.WithArray("clusterIds", mcp.WithStringItems(), mcp.Description("UUIDs of the clusters that run the pipeline, from signoz_list_collector_clusters. Replaces the whole list."))
 	about := mcp.WithString("description", mcp.Description("Why the pipeline exists."))
+	filter := mcp.WithString("filter", mcp.Description("Data the pipeline works on, in the filter language of the Explorer, such as service.name = 'web' AND severity_text IN ['DEBUG', 'INFO']. Other data passes unchanged. Empty selects everything."))
 
 	h.addTool(s, mcp.NewTool("signoz_list_collector_pipelines", "List collector pipelines",
 		withReadOnlyToolAnnotations(), search, signal("Whose pipelines to list.", mcp.Required()),
-		mcp.WithDescription("List the rules that managed collectors run on one signal before it reaches SigNoz, in run order, with their state in each cluster. For pipelines that SigNoz runs itself after logs arrive, use signoz_list_log_pipelines. Needs SigNoz Community Plus."),
+		mcp.WithDescription("List the pipelines that managed collectors run on one signal before it reaches SigNoz, in run order, with their filter, steps and state in each cluster. For pipelines that SigNoz runs itself after logs arrive, use signoz_list_log_pipelines. Needs SigNoz Community Plus."),
 	), h.handleListCollectorPipelines)
 	h.addTool(s, mcp.NewTool("signoz_preview_collector_pipeline", "Preview a collector pipeline",
-		withReadOnlyToolAnnotations(), search, signal("Signal the rules work on.", mcp.Required()),
-		mcp.WithString("id", mcp.Description("Saved pipeline to test. Omit to test new rules after the saved pipelines.")),
-		collectorRulesField("Draft rules in run order. Omit to test the saved rules of id."),
+		withReadOnlyToolAnnotations(), search, signal("Signal the steps work on.", mcp.Required()),
+		mcp.WithString("id", mcp.Description("Saved pipeline to test. Omit to test new steps after the saved pipelines.")),
+		filter, collectorStepsField("Draft steps in run order. Omit to test the saved steps of id."),
 		collectorWindowField(),
 		mcp.WithString("limit", intOrStringType(), mcp.DefaultString(fmt.Sprint(defaultCollectorPreviewLimit)), mcp.Description("Samples to return, 1 to 50. Defaults to 10.")),
-		mcp.WithString("service", mcp.Description("logs, traces: only read samples of this service.")),
-		mcp.WithString("filter", mcp.Description("logs, traces: filter expression for the samples, such as http.route = '/health'.")),
-		mcp.WithString("metricName", mcp.Description("metrics: only read samples of this metric.")),
+		mcp.WithString("sampleFilter", mcp.Description("Extra filter that only chooses the samples, such as http.route = '/health'. It is not saved with the pipeline.")),
 		mcp.WithArray("clusterIds", mcp.WithStringItems(), mcp.Description("Only read data of these clusters. Defaults to the clusters of a saved pipeline, or all.")),
-		mcp.WithDescription("Run rules on stored telemetry without saving and return each sample before and after, the rule that changed or dropped it, and how much data goes away. For logs, effect counts all logs of the time range. Saved pipelines of the signal run too, in their order. Use it before signoz_create_collector_pipeline or signoz_update_collector_pipeline."),
+		mcp.WithDescription("Run a pipeline on stored telemetry without saving. Returns how much data arrives and stays after each step, and samples before and after with the step that changed or dropped them. Counts are measured on the samples and scaled when estimatedFrom is set. Saved pipelines of the signal run too, in their order. Use it before signoz_create_collector_pipeline or signoz_update_collector_pipeline."),
 	), h.handlePreviewCollectorPipeline)
 	h.addTool(s, mcp.NewTool("signoz_create_collector_pipeline", "Create a collector pipeline",
-		withCreateToolAnnotations(), search, signal("Signal the rules work on.", mcp.Required()),
+		withCreateToolAnnotations(), search, signal("Signal the steps work on.", mcp.Required()),
 		mcp.WithString("name", mcp.Required(), mcp.Description("Unique pipeline name.")), about, enabled, allClusters, clusterIDs,
-		collectorRulesField(`Rules in run order. Example for logs: [{"type":"drop_log","service":"web","bodyMatch":"GET /health"},{"type":"hide_data","data":"email"}].`, mcp.Required()),
-		mcp.WithDescription("Save rules that drop, sample, redact or reshape logs, metrics or traces in the collectors, after all other pipelines of the signal. Set allClusters or clusterIds. Dropped telemetry never reaches SigNoz, so test the rules with signoz_preview_collector_pipeline first. Collectors run them after signoz_apply_collector_cluster."),
+		filter, collectorStepsField(`Steps in run order. Example for logs: [{"type":"parse","format":"json"},{"type":"drop","where":"http.route = '/health'"},{"type":"mask","data":["email"]}].`, mcp.Required()),
+		mcp.WithDescription("Save a filter and steps that parse, change, mask, drop or sample logs, metrics or traces in the collectors, after all other pipelines of the signal. Set allClusters or clusterIds. Dropped telemetry never reaches SigNoz, so test the steps with signoz_preview_collector_pipeline first. Collectors run them after signoz_apply_collector_cluster."),
 	), h.handleCreateCollectorPipeline)
 	h.addTool(s, mcp.NewTool("signoz_update_collector_pipeline", "Update a collector pipeline",
 		withUpdateToolAnnotations(), search, id, signal("Signal of the pipeline. Required unless only enabled changes."),
 		mcp.WithString("name", mcp.Description("New pipeline name.")), about, enabled, allClusters, clusterIDs,
-		collectorRulesField("All rules in run order. They replace the saved rules, so start from signoz_list_collector_pipelines."),
-		mcp.WithDescription("Change a collector pipeline, or turn it on or off with enabled alone. Omitted fields keep their value. Test new rules with signoz_preview_collector_pipeline first. Collectors get the change after signoz_apply_collector_cluster."),
+		filter, collectorStepsField("All steps in run order. They replace the saved steps, so start from signoz_list_collector_pipelines."),
+		mcp.WithDescription("Change a collector pipeline, or turn it on or off with enabled alone. Omitted fields keep their value. Test new steps with signoz_preview_collector_pipeline first. Collectors get the change after signoz_apply_collector_cluster."),
 	), h.handleUpdateCollectorPipeline)
 	h.addTool(s, mcp.NewTool("signoz_delete_collector_pipeline", "Delete a collector pipeline",
 		withDeleteToolAnnotations(), search, id,
@@ -179,34 +71,6 @@ func collectorSignalArg(args map[string]any) (string, *mcp.CallToolResult) {
 		return "", validationError("signal", "choose logs, metrics or traces")
 	}
 	return signal, nil
-}
-
-// SigNoz ignores fields that a rule does not use, so a wrong condition would widen a drop rule.
-func collectorRulesArg(args map[string]any, signal string) ([]map[string]any, *mcp.CallToolResult) {
-	var rules []map[string]any
-	present, err := decodeJSONArg("rules", args["rules"], &rules)
-	if err != nil {
-		return nil, validationError("rules", "use an array of rule objects")
-	}
-	if !present {
-		return nil, nil
-	}
-	set := collectorRuleSets[signal]
-	for i, rule := range rules {
-		kind, _ := rule["type"].(string)
-		if !slices.Contains(set.types, kind) {
-			return nil, validationErrorf("rules", "rule %d: type %q is not for %s. Use one of %s", i+1, kind, signal, strings.Join(set.types, ", "))
-		}
-		for _, name := range slices.Sorted(maps.Keys(rule)) {
-			if !slices.Contains(set.fields[kind], name) {
-				return nil, validationErrorf("rules", "rule %d: remove %q, which %s does not use. Use only %s", i+1, name, kind, strings.Join(set.fields[kind], ", "))
-			}
-		}
-	}
-	if rules == nil {
-		rules = []map[string]any{}
-	}
-	return rules, nil
 }
 
 func listCollectorPipelines(ctx context.Context, upstream client.Client, signal string) ([]map[string]any, *mcp.CallToolResult) {
@@ -248,14 +112,14 @@ func (h *Handler) handleListCollectorPipelines(ctx context.Context, req mcp.Call
 
 func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	if failure := managementFields(args, "signal", "id", "rules", "timeRange", "limit", "service", "filter", "metricName", "clusterIds"); failure != nil {
+	if failure := managementFields(args, "signal", "id", "filter", "steps", "timeRange", "limit", "sampleFilter", "clusterIds"); failure != nil {
 		return failure, nil
 	}
 	signal, failure := collectorSignalArg(args)
 	if failure != nil {
 		return failure, nil
 	}
-	rules, failure := collectorRulesArg(args, signal)
+	steps, failure := collectorStepsArg(args, signal)
 	if failure != nil {
 		return failure, nil
 	}
@@ -265,8 +129,8 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 			return failure, nil
 		}
 	}
-	if rules == nil && id == "" {
-		return validationError("rules", "set rules to test new ones, or id to test a saved pipeline"), nil
+	if steps == nil && id == "" {
+		return validationError("steps", "set steps to test new ones, or id to test a saved pipeline"), nil
 	}
 	window, failure := collectorWindowArg(args)
 	if failure != nil {
@@ -280,17 +144,12 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 		limit = defaultCollectorPreviewLimit
 	}
 	body := map[string]any{"window": window, "limit": limit}
-	sampleFields, otherFields := []string{"service", "filter"}, []string{"metricName"}
-	if signal == "metrics" {
-		sampleFields, otherFields = otherFields, sampleFields
-	}
-	for _, name := range otherFields {
-		if args[name] != nil {
-			return validationErrorf(name, "remove it, because %s samples are chosen by %s", signal, strings.Join(sampleFields, " and ")), nil
-		}
-	}
-	if failure := copyStringArgs(args, body, sampleFields...); failure != nil {
+	sampleFilter, failure := optionalStringArg(args, "sampleFilter")
+	if failure != nil {
 		return failure, nil
+	}
+	if sampleFilter != "" {
+		body["search"] = sampleFilter
 	}
 	if failure := copyIDListArg(args, body, "clusterIds"); failure != nil {
 		return failure, nil
@@ -309,12 +168,13 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 		if all, _ := saved["allClusters"].(bool); !all && body["clusterIds"] == nil {
 			body["clusterIds"] = saved["clusterIds"]
 		}
-		if rules == nil {
-			body["rules"] = saved[collectorRuleSets[signal].key]
-		}
+		maps.Copy(body, pick(saved, "filter", "steps"))
 	}
-	if rules != nil {
-		body["rules"] = rules
+	if failure := copyStringArgs(args, body, "filter"); failure != nil {
+		return failure, nil
+	}
+	if steps != nil {
+		body["steps"] = steps
 	}
 	encoded, failure := encodeCollectorBody(body)
 	if failure != nil {
@@ -336,7 +196,7 @@ func (h *Handler) handlePreviewCollectorPipeline(ctx context.Context, req mcp.Ca
 }
 
 func pipelineBody(args, body map[string]any, signal string) ([]byte, *mcp.CallToolResult) {
-	if failure := copyStringArgs(args, body, "name", "description"); failure != nil {
+	if failure := copyStringArgs(args, body, "name", "description", "filter"); failure != nil {
 		return nil, failure
 	}
 	for _, name := range []string{"enabled", "allClusters"} {
@@ -360,19 +220,19 @@ func pipelineBody(args, body map[string]any, signal string) ([]byte, *mcp.CallTo
 	if all, _ := body["allClusters"].(bool); all {
 		body["clusterIds"] = []string{}
 	}
-	rules, failure := collectorRulesArg(args, signal)
+	steps, failure := collectorStepsArg(args, signal)
 	if failure != nil {
 		return nil, failure
 	}
-	if rules != nil {
-		body[collectorRuleSets[signal].key] = rules
+	if steps != nil {
+		body["steps"] = steps
 	}
 	return encodeCollectorBody(body)
 }
 
 func (h *Handler) handleCreateCollectorPipeline(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	if failure := managementFields(args, "signal", "name", "description", "enabled", "allClusters", "clusterIds", "rules"); failure != nil {
+	if failure := managementFields(args, "signal", "name", "description", "enabled", "allClusters", "clusterIds", "filter", "steps"); failure != nil {
 		return failure, nil
 	}
 	signal, failure := collectorSignalArg(args)
@@ -382,8 +242,8 @@ func (h *Handler) handleCreateCollectorPipeline(ctx context.Context, req mcp.Cal
 	if _, failure := requireStringArg(args, "name"); failure != nil {
 		return failure, nil
 	}
-	if args["rules"] == nil {
-		return validationError("rules", "set at least one rule"), nil
+	if args["steps"] == nil {
+		return validationError("steps", "set at least one step"), nil
 	}
 	allClusters, _, err := parseBoolArg(args, "allClusters")
 	if err != nil {
@@ -410,7 +270,7 @@ func (h *Handler) handleCreateCollectorPipeline(ctx context.Context, req mcp.Cal
 
 func (h *Handler) handleUpdateCollectorPipeline(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	if failure := managementFields(args, "id", "signal", "name", "description", "enabled", "allClusters", "clusterIds", "rules"); failure != nil {
+	if failure := managementFields(args, "id", "signal", "name", "description", "enabled", "allClusters", "clusterIds", "filter", "steps"); failure != nil {
 		return failure, nil
 	}
 	id, failure := managementID(args, "id")
@@ -421,9 +281,9 @@ func (h *Handler) handleUpdateCollectorPipeline(ctx context.Context, req mcp.Cal
 	if err != nil {
 		return validationResult(err.Error()), nil
 	}
-	isSwitchOnly := len(pick(args, "name", "description", "allClusters", "clusterIds", "rules")) == 0
+	isSwitchOnly := len(pick(args, "name", "description", "allClusters", "clusterIds", "filter", "steps")) == 0
 	if isSwitchOnly && !switched {
-		return validationResult("Nothing to change. Set name, description, enabled, allClusters, clusterIds or rules."), nil
+		return validationResult("Nothing to change. Set name, description, enabled, allClusters, clusterIds, filter or steps."), nil
 	}
 	upstream, err := h.GetClient(ctx)
 	if err != nil {
@@ -441,7 +301,7 @@ func (h *Handler) handleUpdateCollectorPipeline(ctx context.Context, req mcp.Cal
 	if failure != nil {
 		return failure, nil
 	}
-	body, failure := pipelineBody(args, pick(current, "name", "description", "enabled", "allClusters", "clusterIds", collectorRuleSets[signal].key), signal)
+	body, failure := pipelineBody(args, pick(current, "name", "description", "enabled", "allClusters", "clusterIds", "filter", "steps"), signal)
 	if failure != nil {
 		return failure, nil
 	}

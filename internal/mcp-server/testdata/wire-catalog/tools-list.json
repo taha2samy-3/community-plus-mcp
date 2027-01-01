@@ -364,11 +364,15 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop rules start to discard telemetry for good. Preview pipelines with signoz_preview_collector_pipeline first, and check the outcome with signoz_get_collector_cluster.",
+          "description": "Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first and pass its revision, and check the outcome with signoz_get_collector_cluster.",
           "inputSchema": {
             "properties": {
               "id": {
                 "description": "Cluster UUID from signoz_list_collector_clusters.",
+                "type": "string"
+              },
+              "revision": {
+                "description": "revision from signoz_get_collector_changes. Nothing is applied when somebody saved another change after that review. Not with version.",
                 "type": "string"
               },
               "searchContext": {
@@ -905,7 +909,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Add a cluster and return the token its collectors connect with. The token is a credential that SigNoz shows once, so pass it to the user and do not repeat it elsewhere.",
+          "description": "Add a cluster and return the token its collectors connect with. The token is a credential that SigNoz shows once, so pass it to the user and do not repeat it elsewhere. Add collectors with signoz_get_collector_install_command.",
           "inputSchema": {
             "properties": {
               "dataEndpoint": {
@@ -941,7 +945,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Save rules that drop, sample, redact or reshape logs, metrics or traces in the collectors, after all other pipelines of the signal. Set allClusters or clusterIds. Dropped telemetry never reaches SigNoz, so test the rules with signoz_preview_collector_pipeline first. Collectors run them after signoz_apply_collector_cluster.",
+          "description": "Save a filter and steps that parse, change, mask, drop or sample logs, metrics or traces in the collectors, after all other pipelines of the signal. Set allClusters or clusterIds. Dropped telemetry never reaches SigNoz, so test the steps with signoz_preview_collector_pipeline first. Collectors run them after signoz_apply_collector_cluster.",
           "inputSchema": {
             "properties": {
               "allClusters": {
@@ -969,109 +973,248 @@
                   "string"
                 ]
               },
+              "filter": {
+                "description": "Data the pipeline works on, in the filter language of the Explorer, such as service.name = 'web' AND severity_text IN ['DEBUG', 'INFO']. Other data passes unchanged. Empty selects everything.",
+                "type": "string"
+              },
               "name": {
                 "description": "Unique pipeline name.",
                 "type": "string"
               },
-              "rules": {
-                "description": "Rules in run order. Example for logs: [{\"type\":\"drop_log\",\"service\":\"web\",\"bodyMatch\":\"GET /health\"},{\"type\":\"hide_data\",\"data\":\"email\"}].",
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              },
+              "signal": {
+                "description": "Signal the steps work on.",
+                "enum": [
+                  "logs",
+                  "metrics",
+                  "traces"
+                ],
+                "type": "string"
+              },
+              "steps": {
+                "description": "Steps in run order. Example for logs: [{\"type\":\"parse\",\"format\":\"json\"},{\"type\":\"drop\",\"where\":\"http.route = '/health'\"},{\"type\":\"mask\",\"data\":[\"email\"]}].",
                 "items": {
                   "properties": {
-                    "attribute": {
-                      "description": "logs, traces: attribute the log or span must have.",
-                      "type": "string"
-                    },
-                    "attributeMatch": {
-                      "description": "Regex the value of attribute must match.",
-                      "type": "string"
-                    },
-                    "attributeMax": {
-                      "description": "Highest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "attributeMin": {
-                      "description": "Lowest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "belowSeverity": {
-                      "description": "logs: match logs less severe than DEBUG, INFO, WARN or ERROR.",
-                      "type": "string"
-                    },
-                    "bodyMatch": {
-                      "description": "logs: regex the log text must match.",
-                      "type": "string"
-                    },
-                    "data": {
-                      "description": "hide_data: email, card, ipv4, secret or custom. custom needs pattern.",
-                      "type": "string"
-                    },
-                    "keepErrors": {
-                      "description": "tail_sample: keep every trace with an error.",
-                      "type": "boolean"
-                    },
-                    "key": {
-                      "description": "Attribute to change. parse rules read it, or the log text when it is empty.",
-                      "type": "string"
-                    },
-                    "label": {
-                      "description": "metrics: label to change. keep_label: regex of the labels to keep.",
-                      "type": "string"
-                    },
-                    "match": {
-                      "description": "metrics: regex the metric name must match. Required by drop_metric and keep_metric. Not for keep_label.",
-                      "type": "string"
-                    },
-                    "minDurationMs": {
-                      "description": "tail_sample: keep every trace at least this slow.",
-                      "type": "number"
-                    },
-                    "nameMatch": {
-                      "description": "traces: regex the span name must match.",
-                      "type": "string"
-                    },
-                    "pattern": {
-                      "description": "parse_regex: regex with named groups such as (?P\u003cstatus\u003e[0-9]+). hide_data custom: regex to mask.",
-                      "type": "string"
-                    },
-                    "samplePercent": {
-                      "description": "sample_log: percent of matching logs to keep, between 0 and 100. tail_sample: percent of ordinary traces to keep.",
-                      "type": "number"
-                    },
-                    "service": {
-                      "description": "logs, traces: exact service.name to match.",
-                      "type": "string"
-                    },
-                    "target": {
-                      "description": "New name for rename rules.",
-                      "type": "string"
-                    },
-                    "type": {
-                      "description": "logs: drop_log, keep_log, sample_log, hide_data, parse_json, parse_regex. metrics: drop_metric, keep_metric and the *_label rules. traces: drop_span, keep_span, tail_sample. logs and traces: the *_attribute rules.",
+                    "combine": {
+                      "description": "remove on metrics: how series that become equal are joined. Without it they collide and charts can be wrong.",
                       "enum": [
-                        "drop_log",
-                        "keep_log",
-                        "sample_log",
-                        "hide_data",
-                        "redact_attribute",
-                        "parse_json",
-                        "parse_regex",
-                        "set_attribute",
-                        "rename_attribute",
-                        "remove_attribute",
-                        "drop_metric",
-                        "keep_metric",
-                        "drop_label",
-                        "keep_label",
-                        "rename_label",
-                        "set_label",
-                        "drop_span",
-                        "keep_span",
-                        "tail_sample"
+                        "sum",
+                        "mean",
+                        "max",
+                        "min"
                       ],
                       "type": "string"
                     },
-                    "value": {
-                      "description": "Value for set rules.",
+                    "countRequests": {
+                      "description": "sample on traces: store request counts and durations as metrics before sampling.",
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "description": "mask: known data to hide.",
+                      "items": {
+                        "description": "Kind of data.",
+                        "enum": [
+                          "email",
+                          "card",
+                          "secret",
+                          "phone",
+                          "iban",
+                          "ipv4",
+                          "ipv6"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "disabled": {
+                      "description": "true keeps the step in the pipeline without running it.",
+                      "type": "boolean"
+                    },
+                    "else": {
+                      "description": "map, severity: result for values that are not listed. Omit to leave them alone.",
+                      "type": "string"
+                    },
+                    "fields": {
+                      "description": "set: writes value, or the value of from, to to. rename and rename_metric: from becomes to. remove: deletes from.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Field to read, rename or delete, or the old metric name.",
+                            "type": "string"
+                          },
+                          "ifExists": {
+                            "description": "set: when to already has a value, replace it (default) or keep it. only: write only when it has one.",
+                            "enum": [
+                              "replace",
+                              "keep",
+                              "only"
+                            ],
+                            "type": "string"
+                          },
+                          "to": {
+                            "description": "Field to write, or the new name.",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "set: fixed value as text.",
+                            "type": "string"
+                          },
+                          "valueType": {
+                            "description": "set: type of value. Defaults to string.",
+                            "enum": [
+                              "string",
+                              "number",
+                              "bool"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "format": {
+                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Field that parse, severity, time or map reads. parse reads the log body without it.",
+                      "type": "string"
+                    },
+                    "includeResource": {
+                      "description": "remove: also delete resource fields. The filter and where must then use only resource fields.",
+                      "type": "boolean"
+                    },
+                    "keepExisting": {
+                      "description": "parse: leave attributes that already have a value.",
+                      "type": "boolean"
+                    },
+                    "maskWith": {
+                      "description": "mask: text writes ****, and hash keeps equal values equal. Defaults to text.",
+                      "enum": [
+                        "text",
+                        "hash"
+                      ],
+                      "type": "string"
+                    },
+                    "maxSpansPerSecond": {
+                      "description": "sample on traces: limit for each rule in each collector.",
+                      "type": "integer"
+                    },
+                    "note": {
+                      "description": "Comment that people see beside the step.",
+                      "type": "string"
+                    },
+                    "onlyListed": {
+                      "description": "remove: keep only fields and pattern, and delete all other attributes.",
+                      "type": "boolean"
+                    },
+                    "pattern": {
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "type": "string"
+                    },
+                    "patterns": {
+                      "description": "mask: regexes of more text to hide.",
+                      "items": {
+                        "description": "Regex that does not match empty text.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "percent": {
+                      "description": "sample: percent to keep of everything that no rule matches, 0 to 100. Defaults to 100.",
+                      "type": "number"
+                    },
+                    "prefix": {
+                      "description": "parse: text before the names of the new attributes.",
+                      "type": "string"
+                    },
+                    "removeFrom": {
+                      "description": "map: delete from afterwards.",
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "description": "sample: the first rule that matches decides. On traces, a rule can use trace_duration_ms.",
+                      "items": {
+                        "properties": {
+                          "percent": {
+                            "description": "Percent to keep, 0 to 100.",
+                            "type": "number"
+                          },
+                          "where": {
+                            "description": "Condition in the filter language.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "where",
+                          "percent"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "skipFields": {
+                      "description": "mask: attributes to leave alone.",
+                      "items": {
+                        "description": "Attribute name.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "to": {
+                      "description": "map: field that gets the result. It can be the same as from.",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "enum": [
+                        "parse",
+                        "severity",
+                        "time",
+                        "set",
+                        "map",
+                        "rename",
+                        "remove",
+                        "mask",
+                        "drop",
+                        "keep",
+                        "sample",
+                        "rename_metric"
+                      ],
+                      "type": "string"
+                    },
+                    "values": {
+                      "description": "map, severity: values of from and what each becomes. severity uses TRACE, DEBUG, INFO, WARN, ERROR or FATAL.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Values to match.",
+                            "items": {
+                              "description": "Exact value as text.",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "to": {
+                            "description": "Result for these values.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "where": {
+                      "description": "Condition in the filter language, such as http.status_code \u003e= 500. Limits the step. Required by keep, and by drop without a pipeline filter. Not for sample.",
                       "type": "string"
                     }
                   },
@@ -1081,25 +1224,12 @@
                   "type": "object"
                 },
                 "type": "array"
-              },
-              "searchContext": {
-                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
-                "type": "string"
-              },
-              "signal": {
-                "description": "Signal the rules work on.",
-                "enum": [
-                  "logs",
-                  "metrics",
-                  "traces"
-                ],
-                "type": "string"
               }
             },
             "required": [
               "signal",
               "name",
-              "rules"
+              "steps"
             ],
             "type": "object"
           },
@@ -1113,7 +1243,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Add a secret for the authentication of a scrape source. Prefer kind k8s, which keeps the value out of this conversation. A ui value can also be entered in SigNoz under Settings \u003e Collectors.",
+          "description": "Add a secret for the login of a source. Prefer kind k8s, which keeps the value out of this conversation. A ui value can also be entered in SigNoz under Settings \u003e Collectors.",
           "inputSchema": {
             "properties": {
               "fileName": {
@@ -1158,25 +1288,49 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Add a Prometheus endpoint for the collectors of one or more clusters. SigNoz validates and saves it. Scraping starts after signoz_apply_collector_cluster.",
+          "description": "Add something for the collectors of one or more clusters to read. In a cluster, one collector reads each target, so nothing is stored twice. SigNoz validates and saves the source. Reading starts after signoz_apply_collector_cluster.",
           "inputSchema": {
             "properties": {
               "clusterIds": {
-                "description": "UUIDs of the clusters whose collectors scrape the source. On update this replaces the whole list.",
+                "description": "UUIDs of the clusters whose collectors read the source. On update this replaces the whole list.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "enabled": {
-                "description": "Whether collectors scrape the source. New sources are enabled by default.",
+                "description": "Whether collectors read the source. New sources are enabled by default.",
                 "type": [
                   "boolean",
                   "string"
                 ]
               },
+              "kind": {
+                "description": "What to read. It cannot change later. kubernetes_* and host_metrics read where collectors run, and kinds with targets read over the network.",
+                "enum": [
+                  "apache",
+                  "elasticsearch",
+                  "host_metrics",
+                  "http_check",
+                  "kubernetes_cluster_metrics",
+                  "kubernetes_events",
+                  "kubernetes_logs",
+                  "kubernetes_metrics",
+                  "log_files",
+                  "memcached",
+                  "mongodb",
+                  "mysql",
+                  "nginx",
+                  "postgresql",
+                  "prometheus",
+                  "rabbitmq",
+                  "redis",
+                  "windows_events"
+                ],
+                "type": "string"
+              },
               "name": {
-                "description": "Unique source name. It becomes the job label of the metrics.",
+                "description": "Unique source name. For prometheus it becomes the job label of the metrics.",
                 "type": "string"
               },
               "searchContext": {
@@ -1185,13 +1339,13 @@
               },
               "spec": {
                 "additionalProperties": {},
-                "description": "Prometheus scrape settings. Example: {\"targets\":[\"node-exporter:9100\"],\"metricsPath\":\"/metrics\",\"scheme\":\"http\",\"scrapeInterval\":\"30s\",\"authKind\":\"none\"}. Targets are host:port. Optional: scrapeTimeout and labels. authKind is none, bearer (secretName), basic (username, secretName), oauth2 (clientId, secretName, tokenUrl) or mtls (certFile, keyFile, caFile). Name secrets from signoz_list_collector_secrets and never put a secret value here. On update, omitted fields keep their value and null removes one.",
+                "description": "Settings of the source. Example for prometheus: {\"targets\":[\"node-exporter:9100\"],\"metricsPath\":\"/metrics\",\"scrapeInterval\":\"30s\"}. Fields by kind. prometheus: targets (host:port), metricsPath, scheme, scrapeInterval, scrapeTimeout, labels, authKind: none, bearer (secretName), basic (username, secretName), oauth2 (clientId, secretName, tokenUrl) or mtls (certFile, keyFile, caFile). postgresql, mysql, mongodb, redis: targets (host:port), username, secretName, tls. rabbitmq, elasticsearch: targets (URLs), username, secretName. memcached: targets (host:port). http_check, nginx, apache: targets (URLs). log_files: paths, excludePaths, lineStart (regex that starts a multi-line log), fromStart. windows_events: channels. kubernetes_logs: namespaces, excludeNamespaces. All metric kinds: scrapeInterval. Name secrets from signoz_list_collector_secrets and never put a secret value here. On update, omitted fields keep their value and null removes one.",
                 "type": "object"
               }
             },
             "required": [
-              "spec",
-              "name"
+              "name",
+              "kind"
             ],
             "type": "object"
           },
@@ -7121,7 +7275,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Permanently delete a scrape source. Collectors stop scraping it after signoz_apply_collector_cluster. Stored metrics stay. To pause a source, set enabled to false with signoz_update_collector_source.",
+          "description": "Permanently delete a source. Collectors stop reading it after signoz_apply_collector_cluster. Stored data stays. To pause a source, set enabled to false with signoz_update_collector_source.",
           "inputSchema": {
             "properties": {
               "id": {
@@ -7879,7 +8033,41 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Read one cluster with the state and last error of each collector, plus its configuration history. Use it after signoz_apply_collector_cluster to see whether collectors run the new version: configState is pending, sent, applied or failed.",
+          "description": "List what collectors of a cluster get with the next signoz_apply_collector_cluster: added, removed, changed and moved sources and pipelines, with each pipeline before and after, and how many collectors take it per round. Show it to the user before you apply.",
+          "inputSchema": {
+            "properties": {
+              "id": {
+                "description": "Cluster UUID from signoz_list_collector_clusters.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              },
+              "version": {
+                "description": "Compare the newest version with this earlier one, to see what restoring it does. Omit for the saved settings that are not applied yet.",
+                "type": [
+                  "integer",
+                  "string"
+                ]
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_get_collector_changes",
+          "title": "Get unapplied collector changes"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Read one cluster with the machine, role, state and last error of each collector, plus its configuration history. rollout counts the collectors that run the newest version, failed or wait. Use it after signoz_apply_collector_cluster to see whether collectors run the new version: configState is pending, sent, applied or failed.",
           "inputSchema": {
             "properties": {
               "id": {
@@ -7913,11 +8101,73 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Read one scrape source and test it against stored metrics: which targets are up, scrape duration, sample counts and recent values. Use it to find out why an endpoint sends no metrics.",
+          "description": "Return the command that installs a managed OpenTelemetry Collector and connects it to a cluster. It runs nothing. Replace CLUSTER_TOKEN with the token from signoz_create_collector_cluster or signoz_rotate_collector_cluster_token. Check the outcome with signoz_get_collector_cluster. Needs SigNoz Community Plus.",
+          "inputSchema": {
+            "properties": {
+              "access": {
+                "default": "machine",
+                "description": "linux, docker, windows: who can send data to the collector. machine: apps on the same machine. network: other machines too. containers: docker only, without open ports.",
+                "enum": [
+                  "machine",
+                  "network",
+                  "containers"
+                ],
+                "type": "string"
+              },
+              "onlyThisMachine": {
+                "description": "linux, docker, windows: true when another machine of the cluster already reads the sources with an address, such as Prometheus endpoints. Otherwise both store the same data. Defaults to false.",
+                "type": [
+                  "boolean",
+                  "string"
+                ]
+              },
+              "platform": {
+                "description": "Where the collector runs. own returns config parts for a collector that the user runs and SigNoz only watches.",
+                "enum": [
+                  "kubernetes",
+                  "linux",
+                  "docker",
+                  "windows",
+                  "own"
+                ],
+                "type": "string"
+              },
+              "readHost": {
+                "description": "docker: true lets the container read the metrics and log files of the machine. Defaults to false.",
+                "type": [
+                  "boolean",
+                  "string"
+                ]
+              },
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              },
+              "signozUrl": {
+                "description": "SigNoz URL that the new machine reaches. Defaults to the URL of this connection. Set it when that is localhost or an internal name.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "platform"
+            ],
+            "type": "object"
+          },
+          "name": "signoz_get_collector_install_command",
+          "title": "Get a collector install command"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Read one source and whether it delivers data. For prometheus, status shows which targets are up, scrape duration and recent values from stored metrics. For other kinds, telemetry shows how much collectors received and how many values they could not read. Use it to find out why a source sends nothing.",
           "inputSchema": {
             "properties": {
               "cluster": {
-                "description": "Only check the collectors of the cluster with this name.",
+                "description": "prometheus only: only check the collectors of the cluster with this name.",
                 "type": "string"
               },
               "id": {
@@ -7946,6 +8196,45 @@
           },
           "name": "signoz_get_collector_source",
           "title": "Check a collector source"
+        },
+        {
+          "annotations": {
+            "destructiveHint": false,
+            "idempotentHint": true,
+            "openWorldHint": true,
+            "readOnlyHint": true
+          },
+          "description": "Read what collectors report about their own work: data received, refused, sent and failed for each signal, data of each source, data dropped by each pipeline step, and CPU, memory and disk queue of each collector. Use it to find lost data, overloaded collectors, or what a pipeline really drops. Needs SigNoz Community Plus.",
+          "inputSchema": {
+            "properties": {
+              "clusterId": {
+                "description": "Only this cluster. Omit for all.",
+                "type": "string"
+              },
+              "collector": {
+                "description": "Only this collector: its instanceUid from signoz_get_collector_cluster. Adds CPU and memory over time.",
+                "type": "string"
+              },
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              },
+              "timeRange": {
+                "default": "15m",
+                "description": "How far back to read, ending now: 15m, 1h or 6h. Defaults to 15m.",
+                "enum": [
+                  "15m",
+                  "1h",
+                  "6h"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "name": "signoz_get_collector_telemetry",
+          "title": "Get collector telemetry"
         },
         {
           "annotations": {
@@ -10626,7 +10915,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "List the OpenTelemetry Collector clusters that SigNoz manages, with connected collectors, the applied configuration version and unappliedChanges. Start here for any signoz_*_collector_* tool. Needs SigNoz Community Plus.",
+          "description": "List the OpenTelemetry Collector clusters that SigNoz manages, with connected collectors, the applied configuration version, its rollout and unappliedChanges. Start here for any signoz_*_collector_* tool. Needs SigNoz Community Plus.",
           "inputSchema": {
             "properties": {
               "searchContext": {
@@ -10647,7 +10936,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "List the rules that managed collectors run on one signal before it reaches SigNoz, in run order, with their state in each cluster. For pipelines that SigNoz runs itself after logs arrive, use signoz_list_log_pipelines. Needs SigNoz Community Plus.",
+          "description": "List the pipelines that managed collectors run on one signal before it reaches SigNoz, in run order, with their filter, steps and state in each cluster. For pipelines that SigNoz runs itself after logs arrive, use signoz_list_log_pipelines. Needs SigNoz Community Plus.",
           "inputSchema": {
             "properties": {
               "searchContext": {
@@ -10679,7 +10968,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "List the names, kinds and files of the secrets that scrape sources can use, and which sources use them. SigNoz never returns values. Needs SigNoz Community Plus and an admin key.",
+          "description": "List the names, kinds and files of the secrets that sources can use, and which sources use them. SigNoz never returns values. Needs SigNoz Community Plus and an admin key.",
           "inputSchema": {
             "properties": {
               "searchContext": {
@@ -10700,7 +10989,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "List the Prometheus endpoints that managed collectors scrape, with their settings and clusters. To see whether a source delivers metrics, use signoz_get_collector_source. Needs SigNoz Community Plus.",
+          "description": "List what managed collectors read besides the OTLP data of apps: Prometheus endpoints, log files, machines, Kubernetes, databases and web servers, with settings and clusters. To see whether a source delivers data, use signoz_get_collector_source. Needs SigNoz Community Plus.",
           "inputSchema": {
             "properties": {
               "searchContext": {
@@ -12102,7 +12391,7 @@
             "openWorldHint": true,
             "readOnlyHint": true
           },
-          "description": "Run rules on stored telemetry without saving and return each sample before and after, the rule that changed or dropped it, and how much data goes away. For logs, effect counts all logs of the time range. Saved pipelines of the signal run too, in their order. Use it before signoz_create_collector_pipeline or signoz_update_collector_pipeline.",
+          "description": "Run a pipeline on stored telemetry without saving. Returns how much data arrives and stays after each step, and samples before and after with the step that changed or dropped them. Counts are measured on the samples and scaled when estimatedFrom is set. Saved pipelines of the signal run too, in their order. Use it before signoz_create_collector_pipeline or signoz_update_collector_pipeline.",
           "inputSchema": {
             "properties": {
               "clusterIds": {
@@ -12113,11 +12402,11 @@
                 "type": "array"
               },
               "filter": {
-                "description": "logs, traces: filter expression for the samples, such as http.route = '/health'.",
+                "description": "Data the pipeline works on, in the filter language of the Explorer, such as service.name = 'web' AND severity_text IN ['DEBUG', 'INFO']. Other data passes unchanged. Empty selects everything.",
                 "type": "string"
               },
               "id": {
-                "description": "Saved pipeline to test. Omit to test new rules after the saved pipelines.",
+                "description": "Saved pipeline to test. Omit to test new steps after the saved pipelines.",
                 "type": "string"
               },
               "limit": {
@@ -12128,109 +12417,244 @@
                   "string"
                 ]
               },
-              "metricName": {
-                "description": "metrics: only read samples of this metric.",
+              "sampleFilter": {
+                "description": "Extra filter that only chooses the samples, such as http.route = '/health'. It is not saved with the pipeline.",
                 "type": "string"
               },
-              "rules": {
-                "description": "Draft rules in run order. Omit to test the saved rules of id.",
+              "searchContext": {
+                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
+                "type": "string"
+              },
+              "signal": {
+                "description": "Signal the steps work on.",
+                "enum": [
+                  "logs",
+                  "metrics",
+                  "traces"
+                ],
+                "type": "string"
+              },
+              "steps": {
+                "description": "Draft steps in run order. Omit to test the saved steps of id.",
                 "items": {
                   "properties": {
-                    "attribute": {
-                      "description": "logs, traces: attribute the log or span must have.",
-                      "type": "string"
-                    },
-                    "attributeMatch": {
-                      "description": "Regex the value of attribute must match.",
-                      "type": "string"
-                    },
-                    "attributeMax": {
-                      "description": "Highest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "attributeMin": {
-                      "description": "Lowest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "belowSeverity": {
-                      "description": "logs: match logs less severe than DEBUG, INFO, WARN or ERROR.",
-                      "type": "string"
-                    },
-                    "bodyMatch": {
-                      "description": "logs: regex the log text must match.",
-                      "type": "string"
-                    },
-                    "data": {
-                      "description": "hide_data: email, card, ipv4, secret or custom. custom needs pattern.",
-                      "type": "string"
-                    },
-                    "keepErrors": {
-                      "description": "tail_sample: keep every trace with an error.",
-                      "type": "boolean"
-                    },
-                    "key": {
-                      "description": "Attribute to change. parse rules read it, or the log text when it is empty.",
-                      "type": "string"
-                    },
-                    "label": {
-                      "description": "metrics: label to change. keep_label: regex of the labels to keep.",
-                      "type": "string"
-                    },
-                    "match": {
-                      "description": "metrics: regex the metric name must match. Required by drop_metric and keep_metric. Not for keep_label.",
-                      "type": "string"
-                    },
-                    "minDurationMs": {
-                      "description": "tail_sample: keep every trace at least this slow.",
-                      "type": "number"
-                    },
-                    "nameMatch": {
-                      "description": "traces: regex the span name must match.",
-                      "type": "string"
-                    },
-                    "pattern": {
-                      "description": "parse_regex: regex with named groups such as (?P\u003cstatus\u003e[0-9]+). hide_data custom: regex to mask.",
-                      "type": "string"
-                    },
-                    "samplePercent": {
-                      "description": "sample_log: percent of matching logs to keep, between 0 and 100. tail_sample: percent of ordinary traces to keep.",
-                      "type": "number"
-                    },
-                    "service": {
-                      "description": "logs, traces: exact service.name to match.",
-                      "type": "string"
-                    },
-                    "target": {
-                      "description": "New name for rename rules.",
-                      "type": "string"
-                    },
-                    "type": {
-                      "description": "logs: drop_log, keep_log, sample_log, hide_data, parse_json, parse_regex. metrics: drop_metric, keep_metric and the *_label rules. traces: drop_span, keep_span, tail_sample. logs and traces: the *_attribute rules.",
+                    "combine": {
+                      "description": "remove on metrics: how series that become equal are joined. Without it they collide and charts can be wrong.",
                       "enum": [
-                        "drop_log",
-                        "keep_log",
-                        "sample_log",
-                        "hide_data",
-                        "redact_attribute",
-                        "parse_json",
-                        "parse_regex",
-                        "set_attribute",
-                        "rename_attribute",
-                        "remove_attribute",
-                        "drop_metric",
-                        "keep_metric",
-                        "drop_label",
-                        "keep_label",
-                        "rename_label",
-                        "set_label",
-                        "drop_span",
-                        "keep_span",
-                        "tail_sample"
+                        "sum",
+                        "mean",
+                        "max",
+                        "min"
                       ],
                       "type": "string"
                     },
-                    "value": {
-                      "description": "Value for set rules.",
+                    "countRequests": {
+                      "description": "sample on traces: store request counts and durations as metrics before sampling.",
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "description": "mask: known data to hide.",
+                      "items": {
+                        "description": "Kind of data.",
+                        "enum": [
+                          "email",
+                          "card",
+                          "secret",
+                          "phone",
+                          "iban",
+                          "ipv4",
+                          "ipv6"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "disabled": {
+                      "description": "true keeps the step in the pipeline without running it.",
+                      "type": "boolean"
+                    },
+                    "else": {
+                      "description": "map, severity: result for values that are not listed. Omit to leave them alone.",
+                      "type": "string"
+                    },
+                    "fields": {
+                      "description": "set: writes value, or the value of from, to to. rename and rename_metric: from becomes to. remove: deletes from.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Field to read, rename or delete, or the old metric name.",
+                            "type": "string"
+                          },
+                          "ifExists": {
+                            "description": "set: when to already has a value, replace it (default) or keep it. only: write only when it has one.",
+                            "enum": [
+                              "replace",
+                              "keep",
+                              "only"
+                            ],
+                            "type": "string"
+                          },
+                          "to": {
+                            "description": "Field to write, or the new name.",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "set: fixed value as text.",
+                            "type": "string"
+                          },
+                          "valueType": {
+                            "description": "set: type of value. Defaults to string.",
+                            "enum": [
+                              "string",
+                              "number",
+                              "bool"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "format": {
+                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Field that parse, severity, time or map reads. parse reads the log body without it.",
+                      "type": "string"
+                    },
+                    "includeResource": {
+                      "description": "remove: also delete resource fields. The filter and where must then use only resource fields.",
+                      "type": "boolean"
+                    },
+                    "keepExisting": {
+                      "description": "parse: leave attributes that already have a value.",
+                      "type": "boolean"
+                    },
+                    "maskWith": {
+                      "description": "mask: text writes ****, and hash keeps equal values equal. Defaults to text.",
+                      "enum": [
+                        "text",
+                        "hash"
+                      ],
+                      "type": "string"
+                    },
+                    "maxSpansPerSecond": {
+                      "description": "sample on traces: limit for each rule in each collector.",
+                      "type": "integer"
+                    },
+                    "note": {
+                      "description": "Comment that people see beside the step.",
+                      "type": "string"
+                    },
+                    "onlyListed": {
+                      "description": "remove: keep only fields and pattern, and delete all other attributes.",
+                      "type": "boolean"
+                    },
+                    "pattern": {
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "type": "string"
+                    },
+                    "patterns": {
+                      "description": "mask: regexes of more text to hide.",
+                      "items": {
+                        "description": "Regex that does not match empty text.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "percent": {
+                      "description": "sample: percent to keep of everything that no rule matches, 0 to 100. Defaults to 100.",
+                      "type": "number"
+                    },
+                    "prefix": {
+                      "description": "parse: text before the names of the new attributes.",
+                      "type": "string"
+                    },
+                    "removeFrom": {
+                      "description": "map: delete from afterwards.",
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "description": "sample: the first rule that matches decides. On traces, a rule can use trace_duration_ms.",
+                      "items": {
+                        "properties": {
+                          "percent": {
+                            "description": "Percent to keep, 0 to 100.",
+                            "type": "number"
+                          },
+                          "where": {
+                            "description": "Condition in the filter language.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "where",
+                          "percent"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "skipFields": {
+                      "description": "mask: attributes to leave alone.",
+                      "items": {
+                        "description": "Attribute name.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "to": {
+                      "description": "map: field that gets the result. It can be the same as from.",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "enum": [
+                        "parse",
+                        "severity",
+                        "time",
+                        "set",
+                        "map",
+                        "rename",
+                        "remove",
+                        "mask",
+                        "drop",
+                        "keep",
+                        "sample",
+                        "rename_metric"
+                      ],
+                      "type": "string"
+                    },
+                    "values": {
+                      "description": "map, severity: values of from and what each becomes. severity uses TRACE, DEBUG, INFO, WARN, ERROR or FATAL.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Values to match.",
+                            "items": {
+                              "description": "Exact value as text.",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "to": {
+                            "description": "Result for these values.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "where": {
+                      "description": "Condition in the filter language, such as http.status_code \u003e= 500. Limits the step. Required by keep, and by drop without a pipeline filter. Not for sample.",
                       "type": "string"
                     }
                   },
@@ -12240,23 +12664,6 @@
                   "type": "object"
                 },
                 "type": "array"
-              },
-              "searchContext": {
-                "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
-                "type": "string"
-              },
-              "service": {
-                "description": "logs, traces: only read samples of this service.",
-                "type": "string"
-              },
-              "signal": {
-                "description": "Signal the rules work on.",
-                "enum": [
-                  "logs",
-                  "metrics",
-                  "traces"
-                ],
-                "type": "string"
               },
               "timeRange": {
                 "default": "15m",
@@ -14291,7 +14698,7 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Change a collector pipeline, or turn it on or off with enabled alone. Omitted fields keep their value. Test new rules with signoz_preview_collector_pipeline first. Collectors get the change after signoz_apply_collector_cluster.",
+          "description": "Change a collector pipeline, or turn it on or off with enabled alone. Omitted fields keep their value. Test new steps with signoz_preview_collector_pipeline first. Collectors get the change after signoz_apply_collector_cluster.",
           "inputSchema": {
             "properties": {
               "allClusters": {
@@ -14319,6 +14726,10 @@
                   "string"
                 ]
               },
+              "filter": {
+                "description": "Data the pipeline works on, in the filter language of the Explorer, such as service.name = 'web' AND severity_text IN ['DEBUG', 'INFO']. Other data passes unchanged. Empty selects everything.",
+                "type": "string"
+              },
               "id": {
                 "description": "Pipeline UUID from signoz_list_collector_pipelines.",
                 "type": "string"
@@ -14326,115 +14737,6 @@
               "name": {
                 "description": "New pipeline name.",
                 "type": "string"
-              },
-              "rules": {
-                "description": "All rules in run order. They replace the saved rules, so start from signoz_list_collector_pipelines.",
-                "items": {
-                  "properties": {
-                    "attribute": {
-                      "description": "logs, traces: attribute the log or span must have.",
-                      "type": "string"
-                    },
-                    "attributeMatch": {
-                      "description": "Regex the value of attribute must match.",
-                      "type": "string"
-                    },
-                    "attributeMax": {
-                      "description": "Highest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "attributeMin": {
-                      "description": "Lowest value of attribute to match, inclusive.",
-                      "type": "number"
-                    },
-                    "belowSeverity": {
-                      "description": "logs: match logs less severe than DEBUG, INFO, WARN or ERROR.",
-                      "type": "string"
-                    },
-                    "bodyMatch": {
-                      "description": "logs: regex the log text must match.",
-                      "type": "string"
-                    },
-                    "data": {
-                      "description": "hide_data: email, card, ipv4, secret or custom. custom needs pattern.",
-                      "type": "string"
-                    },
-                    "keepErrors": {
-                      "description": "tail_sample: keep every trace with an error.",
-                      "type": "boolean"
-                    },
-                    "key": {
-                      "description": "Attribute to change. parse rules read it, or the log text when it is empty.",
-                      "type": "string"
-                    },
-                    "label": {
-                      "description": "metrics: label to change. keep_label: regex of the labels to keep.",
-                      "type": "string"
-                    },
-                    "match": {
-                      "description": "metrics: regex the metric name must match. Required by drop_metric and keep_metric. Not for keep_label.",
-                      "type": "string"
-                    },
-                    "minDurationMs": {
-                      "description": "tail_sample: keep every trace at least this slow.",
-                      "type": "number"
-                    },
-                    "nameMatch": {
-                      "description": "traces: regex the span name must match.",
-                      "type": "string"
-                    },
-                    "pattern": {
-                      "description": "parse_regex: regex with named groups such as (?P\u003cstatus\u003e[0-9]+). hide_data custom: regex to mask.",
-                      "type": "string"
-                    },
-                    "samplePercent": {
-                      "description": "sample_log: percent of matching logs to keep, between 0 and 100. tail_sample: percent of ordinary traces to keep.",
-                      "type": "number"
-                    },
-                    "service": {
-                      "description": "logs, traces: exact service.name to match.",
-                      "type": "string"
-                    },
-                    "target": {
-                      "description": "New name for rename rules.",
-                      "type": "string"
-                    },
-                    "type": {
-                      "description": "logs: drop_log, keep_log, sample_log, hide_data, parse_json, parse_regex. metrics: drop_metric, keep_metric and the *_label rules. traces: drop_span, keep_span, tail_sample. logs and traces: the *_attribute rules.",
-                      "enum": [
-                        "drop_log",
-                        "keep_log",
-                        "sample_log",
-                        "hide_data",
-                        "redact_attribute",
-                        "parse_json",
-                        "parse_regex",
-                        "set_attribute",
-                        "rename_attribute",
-                        "remove_attribute",
-                        "drop_metric",
-                        "keep_metric",
-                        "drop_label",
-                        "keep_label",
-                        "rename_label",
-                        "set_label",
-                        "drop_span",
-                        "keep_span",
-                        "tail_sample"
-                      ],
-                      "type": "string"
-                    },
-                    "value": {
-                      "description": "Value for set rules.",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "type"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
               },
               "searchContext": {
                 "description": "Always include searchContext. Copy the user's entire original request verbatim, including any preflight or confirmation context. Do not summarize, shorten, or omit clauses. Replace only personal data and secrets (API keys, passwords, tokens) with [REDACTED].",
@@ -14448,6 +14750,237 @@
                   "traces"
                 ],
                 "type": "string"
+              },
+              "steps": {
+                "description": "All steps in run order. They replace the saved steps, so start from signoz_list_collector_pipelines.",
+                "items": {
+                  "properties": {
+                    "combine": {
+                      "description": "remove on metrics: how series that become equal are joined. Without it they collide and charts can be wrong.",
+                      "enum": [
+                        "sum",
+                        "mean",
+                        "max",
+                        "min"
+                      ],
+                      "type": "string"
+                    },
+                    "countRequests": {
+                      "description": "sample on traces: store request counts and durations as metrics before sampling.",
+                      "type": "boolean"
+                    },
+                    "data": {
+                      "description": "mask: known data to hide.",
+                      "items": {
+                        "description": "Kind of data.",
+                        "enum": [
+                          "email",
+                          "card",
+                          "secret",
+                          "phone",
+                          "iban",
+                          "ipv4",
+                          "ipv6"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "disabled": {
+                      "description": "true keeps the step in the pipeline without running it.",
+                      "type": "boolean"
+                    },
+                    "else": {
+                      "description": "map, severity: result for values that are not listed. Omit to leave them alone.",
+                      "type": "string"
+                    },
+                    "fields": {
+                      "description": "set: writes value, or the value of from, to to. rename and rename_metric: from becomes to. remove: deletes from.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Field to read, rename or delete, or the old metric name.",
+                            "type": "string"
+                          },
+                          "ifExists": {
+                            "description": "set: when to already has a value, replace it (default) or keep it. only: write only when it has one.",
+                            "enum": [
+                              "replace",
+                              "keep",
+                              "only"
+                            ],
+                            "type": "string"
+                          },
+                          "to": {
+                            "description": "Field to write, or the new name.",
+                            "type": "string"
+                          },
+                          "value": {
+                            "description": "set: fixed value as text.",
+                            "type": "string"
+                          },
+                          "valueType": {
+                            "description": "set: type of value. Defaults to string.",
+                            "enum": [
+                              "string",
+                              "number",
+                              "bool"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "format": {
+                      "description": "parse: json, regex or key_value. time: iso8601, unix, unix_ms or unix_ns.",
+                      "type": "string"
+                    },
+                    "from": {
+                      "description": "Field that parse, severity, time or map reads. parse reads the log body without it.",
+                      "type": "string"
+                    },
+                    "includeResource": {
+                      "description": "remove: also delete resource fields. The filter and where must then use only resource fields.",
+                      "type": "boolean"
+                    },
+                    "keepExisting": {
+                      "description": "parse: leave attributes that already have a value.",
+                      "type": "boolean"
+                    },
+                    "maskWith": {
+                      "description": "mask: text writes ****, and hash keeps equal values equal. Defaults to text.",
+                      "enum": [
+                        "text",
+                        "hash"
+                      ],
+                      "type": "string"
+                    },
+                    "maxSpansPerSecond": {
+                      "description": "sample on traces: limit for each rule in each collector.",
+                      "type": "integer"
+                    },
+                    "note": {
+                      "description": "Comment that people see beside the step.",
+                      "type": "string"
+                    },
+                    "onlyListed": {
+                      "description": "remove: keep only fields and pattern, and delete all other attributes.",
+                      "type": "boolean"
+                    },
+                    "pattern": {
+                      "description": "parse regex: regex with named groups, such as (?P\u003cstatus\u003e[0-9]+). remove: regex of more attribute names.",
+                      "type": "string"
+                    },
+                    "patterns": {
+                      "description": "mask: regexes of more text to hide.",
+                      "items": {
+                        "description": "Regex that does not match empty text.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "percent": {
+                      "description": "sample: percent to keep of everything that no rule matches, 0 to 100. Defaults to 100.",
+                      "type": "number"
+                    },
+                    "prefix": {
+                      "description": "parse: text before the names of the new attributes.",
+                      "type": "string"
+                    },
+                    "removeFrom": {
+                      "description": "map: delete from afterwards.",
+                      "type": "boolean"
+                    },
+                    "rules": {
+                      "description": "sample: the first rule that matches decides. On traces, a rule can use trace_duration_ms.",
+                      "items": {
+                        "properties": {
+                          "percent": {
+                            "description": "Percent to keep, 0 to 100.",
+                            "type": "number"
+                          },
+                          "where": {
+                            "description": "Condition in the filter language.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "where",
+                          "percent"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "skipFields": {
+                      "description": "mask: attributes to leave alone.",
+                      "items": {
+                        "description": "Attribute name.",
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "to": {
+                      "description": "map: field that gets the result. It can be the same as from.",
+                      "type": "string"
+                    },
+                    "type": {
+                      "description": "parse, severity, time: logs only. mask, sample: logs and traces. rename_metric: metrics only. The others work on all signals. drop removes what where matches, and keep removes the rest. rename changes attributes or metric labels.",
+                      "enum": [
+                        "parse",
+                        "severity",
+                        "time",
+                        "set",
+                        "map",
+                        "rename",
+                        "remove",
+                        "mask",
+                        "drop",
+                        "keep",
+                        "sample",
+                        "rename_metric"
+                      ],
+                      "type": "string"
+                    },
+                    "values": {
+                      "description": "map, severity: values of from and what each becomes. severity uses TRACE, DEBUG, INFO, WARN, ERROR or FATAL.",
+                      "items": {
+                        "properties": {
+                          "from": {
+                            "description": "Values to match.",
+                            "items": {
+                              "description": "Exact value as text.",
+                              "type": "string"
+                            },
+                            "type": "array"
+                          },
+                          "to": {
+                            "description": "Result for these values.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "where": {
+                      "description": "Condition in the filter language, such as http.status_code \u003e= 500. Limits the step. Required by keep, and by drop without a pipeline filter. Not for sample.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
               }
             },
             "required": [
@@ -14497,18 +15030,18 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Change a scrape source. Omitted fields keep their value. Collectors get the change after signoz_apply_collector_cluster.",
+          "description": "Change a source. Omitted fields keep their value, and its kind stays. Collectors get the change after signoz_apply_collector_cluster.",
           "inputSchema": {
             "properties": {
               "clusterIds": {
-                "description": "UUIDs of the clusters whose collectors scrape the source. On update this replaces the whole list.",
+                "description": "UUIDs of the clusters whose collectors read the source. On update this replaces the whole list.",
                 "items": {
                   "type": "string"
                 },
                 "type": "array"
               },
               "enabled": {
-                "description": "Whether collectors scrape the source. New sources are enabled by default.",
+                "description": "Whether collectors read the source. New sources are enabled by default.",
                 "type": [
                   "boolean",
                   "string"
@@ -14519,7 +15052,7 @@
                 "type": "string"
               },
               "name": {
-                "description": "New source name. It changes the job label of new metrics.",
+                "description": "New source name. For prometheus it changes the job label of new metrics.",
                 "type": "string"
               },
               "searchContext": {
@@ -14528,7 +15061,7 @@
               },
               "spec": {
                 "additionalProperties": {},
-                "description": "Prometheus scrape settings. Example: {\"targets\":[\"node-exporter:9100\"],\"metricsPath\":\"/metrics\",\"scheme\":\"http\",\"scrapeInterval\":\"30s\",\"authKind\":\"none\"}. Targets are host:port. Optional: scrapeTimeout and labels. authKind is none, bearer (secretName), basic (username, secretName), oauth2 (clientId, secretName, tokenUrl) or mtls (certFile, keyFile, caFile). Name secrets from signoz_list_collector_secrets and never put a secret value here. On update, omitted fields keep their value and null removes one.",
+                "description": "Settings of the source. Example for prometheus: {\"targets\":[\"node-exporter:9100\"],\"metricsPath\":\"/metrics\",\"scrapeInterval\":\"30s\"}. Fields by kind. prometheus: targets (host:port), metricsPath, scheme, scrapeInterval, scrapeTimeout, labels, authKind: none, bearer (secretName), basic (username, secretName), oauth2 (clientId, secretName, tokenUrl) or mtls (certFile, keyFile, caFile). postgresql, mysql, mongodb, redis: targets (host:port), username, secretName, tls. rabbitmq, elasticsearch: targets (URLs), username, secretName. memcached: targets (host:port). http_check, nginx, apache: targets (URLs). log_files: paths, excludePaths, lineStart (regex that starts a multi-line log), fromStart. windows_events: channels. kubernetes_logs: namespaces, excludeNamespaces. All metric kinds: scrapeInterval. Name secrets from signoz_list_collector_secrets and never put a secret value here. On update, omitted fields keep their value and null removes one.",
                 "type": "object"
               }
             },

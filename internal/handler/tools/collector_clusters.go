@@ -25,17 +25,17 @@ func (h *Handler) RegisterCollectorClusterHandlers(s *mcp.Server) {
 
 	h.addTool(s, mcp.NewTool("signoz_list_collector_clusters", "List collector clusters",
 		withReadOnlyToolAnnotations(), search,
-		mcp.WithDescription("List the OpenTelemetry Collector clusters that SigNoz manages, with connected collectors, the applied configuration version and unappliedChanges. Start here for any signoz_*_collector_* tool. Needs SigNoz Community Plus."),
+		mcp.WithDescription("List the OpenTelemetry Collector clusters that SigNoz manages, with connected collectors, the applied configuration version, its rollout and unappliedChanges. Start here for any signoz_*_collector_* tool. Needs SigNoz Community Plus."),
 	), h.handleListCollectorClusters)
 	h.addTool(s, mcp.NewTool("signoz_get_collector_cluster", "Get a collector cluster",
 		withReadOnlyToolAnnotations(), search, id,
 		mcp.WithString("version", intOrStringType(), mcp.Description("Also return the collector YAML of this configuration version. Omit for the history without YAML.")),
-		mcp.WithDescription("Read one cluster with the state and last error of each collector, plus its configuration history. Use it after signoz_apply_collector_cluster to see whether collectors run the new version: configState is pending, sent, applied or failed."),
+		mcp.WithDescription("Read one cluster with the machine, role, state and last error of each collector, plus its configuration history. rollout counts the collectors that run the newest version, failed or wait. Use it after signoz_apply_collector_cluster to see whether collectors run the new version: configState is pending, sent, applied or failed."),
 	), h.handleGetCollectorCluster)
 	h.addTool(s, mcp.NewTool("signoz_create_collector_cluster", "Create a collector cluster",
 		withCreateToolAnnotations(), search, endpoint, labels,
 		mcp.WithString("name", mcp.Required(), mcp.Description("Unique cluster name. Telemetry carries it as k8s.cluster.name.")),
-		mcp.WithDescription("Add a cluster and return the token its collectors connect with. The token is a credential that SigNoz shows once, so pass it to the user and do not repeat it elsewhere."),
+		mcp.WithDescription("Add a cluster and return the token its collectors connect with. The token is a credential that SigNoz shows once, so pass it to the user and do not repeat it elsewhere. Add collectors with signoz_get_collector_install_command."),
 	), h.handleCreateCollectorCluster)
 	h.addTool(s, mcp.NewTool("signoz_update_collector_cluster", "Update a collector cluster",
 		withUpdateToolAnnotations(), search, id, endpoint, labels,
@@ -50,10 +50,22 @@ func (h *Handler) RegisterCollectorClusterHandlers(s *mcp.Server) {
 		withDestructiveNonIdempotentToolAnnotations(), search, id,
 		mcp.WithDescription("Replace the token of a cluster and return the new one once. The old token stops working and connected collectors are disconnected until they get the new one. Confirm with the user first."),
 	), h.handleRotateCollectorClusterToken)
+	h.addTool(s, mcp.NewTool("signoz_get_collector_changes", "Get unapplied collector changes",
+		withReadOnlyToolAnnotations(), search, id,
+		mcp.WithString("version", intOrStringType(), mcp.Description("Compare the newest version with this earlier one, to see what restoring it does. Omit for the saved settings that are not applied yet.")),
+		mcp.WithDescription("List what collectors of a cluster get with the next signoz_apply_collector_cluster: added, removed, changed and moved sources and pipelines, with each pipeline before and after, and how many collectors take it per round. Show it to the user before you apply."),
+	), h.handleGetCollectorChanges)
+	h.addTool(s, mcp.NewTool("signoz_get_collector_telemetry", "Get collector telemetry",
+		withReadOnlyToolAnnotations(), search, collectorWindowField(),
+		mcp.WithString("clusterId", mcp.Description("Only this cluster. Omit for all.")),
+		mcp.WithString("collector", mcp.Description("Only this collector: its instanceUid from signoz_get_collector_cluster. Adds CPU and memory over time.")),
+		mcp.WithDescription("Read what collectors report about their own work: data received, refused, sent and failed for each signal, data of each source, data dropped by each pipeline step, and CPU, memory and disk queue of each collector. Use it to find lost data, overloaded collectors, or what a pipeline really drops. Needs SigNoz Community Plus."),
+	), h.handleGetCollectorTelemetry)
 	h.addTool(s, mcp.NewTool("signoz_apply_collector_cluster", "Apply collector settings to a cluster",
 		withDestructiveNonIdempotentToolAnnotations(), search, id,
 		mcp.WithString("version", intOrStringType(), mcp.Description("Restore this earlier version from signoz_get_collector_cluster instead of applying the saved settings.")),
-		mcp.WithDescription("Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop rules start to discard telemetry for good. Preview pipelines with signoz_preview_collector_pipeline first, and check the outcome with signoz_get_collector_cluster."),
+		mcp.WithString("revision", mcp.Description("revision from signoz_get_collector_changes. Nothing is applied when somebody saved another change after that review. Not with version.")),
+		mcp.WithDescription("Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first and pass its revision, and check the outcome with signoz_get_collector_cluster."),
 	), h.handleApplyCollectorCluster)
 }
 
@@ -322,11 +334,8 @@ func (h *Handler) handleRotateCollectorClusterToken(ctx context.Context, req mcp
 	return collectorResult("cluster", raw, err, collectorTokenNote), nil
 }
 
-func (h *Handler) handleApplyCollectorCluster(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (h *Handler) handleGetCollectorChanges(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	if failure := managementFields(args, "id", "version"); failure != nil {
-		return failure, nil
-	}
 	id, failure := managementID(args, "id")
 	if failure != nil {
 		return failure, nil
@@ -339,7 +348,83 @@ func (h *Handler) handleApplyCollectorCluster(ctx context.Context, req mcp.CallT
 	if err != nil {
 		return clientError(err), nil
 	}
-	raw, err := upstream.ApplyCollectorCluster(ctx, id, fmt.Appendf(nil, `{"version":%d}`, version))
+	raw, err := upstream.GetCollectorClusterChanges(ctx, id, version)
+	if err != nil {
+		return collectorError(err), nil
+	}
+	changes, failure := decodeCollectorData[map[string]any](raw)
+	if failure != nil {
+		return failure, nil
+	}
+	delete(changes, "fromYaml")
+	delete(changes, "toYaml")
+	return collectorResultOf(changes), nil
+}
+
+func (h *Handler) handleGetCollectorTelemetry(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := req.GetArguments()
+	window, failure := collectorWindowArg(args)
+	if failure != nil {
+		return failure, nil
+	}
+	cluster := ""
+	if args["clusterId"] != nil {
+		if cluster, failure = managementID(args, "clusterId"); failure != nil {
+			return failure, nil
+		}
+	}
+	collector, failure := optionalStringArg(args, "collector")
+	if failure != nil {
+		return failure, nil
+	}
+	upstream, err := h.GetClient(ctx)
+	if err != nil {
+		return clientError(err), nil
+	}
+	raw, err := upstream.GetCollectorTelemetry(ctx, window, cluster, collector)
+	if err != nil {
+		return collectorError(err), nil
+	}
+	telemetry, failure := decodeCollectorData[map[string]any](raw)
+	if failure != nil {
+		return failure, nil
+	}
+	if message := stringValue(telemetry["error"]); message != "" {
+		return upstreamResponseError("SigNoz could not read what the collectors report: " + message), nil
+	}
+	return collectorResultOf(telemetry), nil
+}
+
+func (h *Handler) handleApplyCollectorCluster(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	args := req.GetArguments()
+	if failure := managementFields(args, "id", "version", "revision"); failure != nil {
+		return failure, nil
+	}
+	id, failure := managementID(args, "id")
+	if failure != nil {
+		return failure, nil
+	}
+	version, failure := collectorVersionArg(args)
+	if failure != nil {
+		return failure, nil
+	}
+	revision, failure := optionalStringArg(args, "revision")
+	if failure != nil {
+		return failure, nil
+	}
+	if revision != "" && version > 0 {
+		return validationError("revision", "pass it only without version"), nil
+	}
+	upstream, err := h.GetClient(ctx)
+	if err != nil {
+		return clientError(err), nil
+	}
+	var raw json.RawMessage
+	if revision != "" {
+		raw, err = upstream.ApplyReviewedCollectorCluster(ctx, id, revision)
+	} else {
+		raw, err = upstream.ApplyCollectorCluster(ctx, id, fmt.Appendf(nil, `{"version":%d}`, version))
+	}
 	if err != nil {
 		return collectorError(err), nil
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strconv"
 )
 
 // CollectorClient covers the collector settings of SigNoz Community Plus. Other
@@ -19,10 +20,13 @@ type CollectorClient interface {
 	RotateCollectorClusterToken(ctx context.Context, id string) (json.RawMessage, error)
 	ListCollectorClusterVersions(ctx context.Context, id string) (json.RawMessage, error)
 	ApplyCollectorCluster(ctx context.Context, id string, body []byte) (json.RawMessage, error)
+	ApplyReviewedCollectorCluster(ctx context.Context, id, revision string) (json.RawMessage, error)
 
 	ListCollectorSources(ctx context.Context) (json.RawMessage, error)
 	GetCollectorSource(ctx context.Context, id string) (json.RawMessage, error)
 	GetCollectorSourceStatus(ctx context.Context, id, window, cluster string) (json.RawMessage, error)
+	GetCollectorTelemetry(ctx context.Context, window, cluster, collector string) (json.RawMessage, error)
+	GetCollectorClusterChanges(ctx context.Context, id string, version int) (json.RawMessage, error)
 	CreateCollectorSource(ctx context.Context, body []byte) (json.RawMessage, error)
 	UpdateCollectorSource(ctx context.Context, id string, body []byte) (json.RawMessage, error)
 	DeleteCollectorSource(ctx context.Context, id string) error
@@ -77,6 +81,12 @@ func (s *SigNoz) ApplyCollectorCluster(ctx context.Context, id string, body []by
 	return s.doRequest(ctx, http.MethodPost, s.baseURL+fmt.Sprintf("/api/v1/collectors/clusters/%s/versions", url.PathEscape(id)), body, DefaultQueryTimeout)
 }
 
+// ApplyReviewedCollectorCluster fails when the saved settings changed after the revision.
+func (s *SigNoz) ApplyReviewedCollectorCluster(ctx context.Context, id, revision string) (json.RawMessage, error) {
+	query := url.Values{"revision": {revision}}
+	return s.doRequest(ctx, http.MethodPost, s.baseURL+fmt.Sprintf("/api/v1/collectors/clusters/%s/apply?%s", url.PathEscape(id), query.Encode()), nil, DefaultQueryTimeout)
+}
+
 func (s *SigNoz) ListCollectorSources(ctx context.Context) (json.RawMessage, error) {
 	return s.doRequest(ctx, http.MethodGet, s.baseURL+"/api/v1/collectors/sources", nil, DefaultQueryTimeout)
 }
@@ -94,6 +104,25 @@ func (s *SigNoz) GetCollectorSourceStatus(ctx context.Context, id, window, clust
 		query.Set("cluster", cluster)
 	}
 	return s.doRequest(ctx, http.MethodGet, s.baseURL+fmt.Sprintf("/api/v1/collectors/sources/%s/status?%s", url.PathEscape(id), query.Encode()), nil, DefaultQueryTimeout)
+}
+
+func (s *SigNoz) GetCollectorTelemetry(ctx context.Context, window, cluster, collector string) (json.RawMessage, error) {
+	query := url.Values{}
+	for name, value := range map[string]string{"window": window, "cluster": cluster, "collector": collector} {
+		if value != "" {
+			query.Set(name, value)
+		}
+	}
+	return s.doRequest(ctx, http.MethodGet, s.baseURL+fmt.Sprintf("/api/v1/collectors/telemetry?%s", query.Encode()), nil, DefaultQueryTimeout)
+}
+
+// GetCollectorClusterChanges compares the newest version with the saved settings when version is 0.
+func (s *SigNoz) GetCollectorClusterChanges(ctx context.Context, id string, version int) (json.RawMessage, error) {
+	query := url.Values{}
+	if version > 0 {
+		query.Set("version", strconv.Itoa(version))
+	}
+	return s.doRequest(ctx, http.MethodGet, s.baseURL+fmt.Sprintf("/api/v1/collectors/clusters/%s/changes?%s", url.PathEscape(id), query.Encode()), nil, DefaultQueryTimeout)
 }
 
 func (s *SigNoz) CreateCollectorSource(ctx context.Context, body []byte) (json.RawMessage, error) {

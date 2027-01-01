@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   bump-version:
+    if: github.repository == 'SigNoz/signoz-mcp-server'
     # Reconcile a partial or missed pre-release bump after publication.
     runs-on: ubuntu-latest
     steps:

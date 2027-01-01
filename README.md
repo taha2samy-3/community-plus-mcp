@@ -260,6 +260,8 @@ The image of this fork has the collector tools and follows `main`:
 docker pull ghcr.io/taha2samy-3/community-plus-mcp:latest
 ```
 
+For a fixed version, use the tag of a [release](https://github.com/taha2samy-3/community-plus-mcp/releases), which also has binaries for Linux, macOS and Windows.
+
 The original server, without these tools, is on [Docker Hub](https://hub.docker.com/r/signoz/signoz-mcp-server/tags):
 
 ```bash
@@ -642,25 +644,28 @@ For IDs, filters and docs searches, a nonempty primary value wins. An unused ali
 | `signoz_apply_log_pipeline` | Create, update, enable, disable, delete, reorder, or replace log pipelines (`dryRun=true` by default) |
 | `signoz_rollback_log_pipeline` | Restore log pipelines from an earlier saved version (`dryRun=true` by default) |
 | `signoz_list_collector_clusters` | List the OpenTelemetry Collector clusters that SigNoz Community Plus manages, with their state and unapplied changes |
-| `signoz_get_collector_cluster` | Read one collector cluster, the state of each collector and the configuration history, with the YAML of one version on request |
+| `signoz_get_collector_cluster` | Read one collector cluster, the machine and state of each collector and the configuration history, with the YAML of one version on request |
 | `signoz_create_collector_cluster` | Add a collector cluster and return its token once |
 | `signoz_update_collector_cluster` | Change the name, data endpoint or labels of a collector cluster |
 | `signoz_delete_collector_cluster` | Permanently delete a collector cluster and disconnect its collectors |
 | `signoz_rotate_collector_cluster_token` | Replace the token of a collector cluster and disconnect its collectors |
+| `signoz_get_collector_changes` | List what collectors of a cluster get with the next apply, with each pipeline before and after |
+| `signoz_get_collector_telemetry` | Read what collectors received, sent, failed and dropped, with their CPU, memory and disk queue |
+| `signoz_get_collector_install_command` | Return the command that installs a managed collector on Kubernetes, Linux, Docker or Windows |
 | `signoz_apply_collector_cluster` | Push the saved sources and pipelines to the collectors of a cluster, or restore an earlier version |
-| `signoz_list_collector_sources` | List the Prometheus endpoints that managed collectors scrape |
-| `signoz_get_collector_source` | Check whether a scrape source delivers metrics, with the state of each target and recent values |
-| `signoz_create_collector_source` | Add a Prometheus endpoint for the collectors of one or more clusters |
-| `signoz_update_collector_source` | Change a scrape source, with omitted fields kept |
-| `signoz_delete_collector_source` | Permanently delete a scrape source |
-| `signoz_list_collector_pipelines` | List the rules that managed collectors run on logs, metrics or traces, in run order, with their state in each cluster |
-| `signoz_preview_collector_pipeline` | Run collector rules on stored telemetry without saving and show each sample before and after |
-| `signoz_create_collector_pipeline` | Save rules that drop, sample, redact or reshape logs, metrics or traces in the collectors |
+| `signoz_list_collector_sources` | List what managed collectors read: Prometheus endpoints, log files, machines, Kubernetes, databases and web servers |
+| `signoz_get_collector_source` | Check whether a collector source delivers data, with the state of each Prometheus target or what collectors received from it |
+| `signoz_create_collector_source` | Add a Prometheus endpoint, log files, a machine, Kubernetes data, a database or a web server for the collectors of one or more clusters |
+| `signoz_update_collector_source` | Change a collector source, with omitted fields kept |
+| `signoz_delete_collector_source` | Permanently delete a collector source |
+| `signoz_list_collector_pipelines` | List the pipelines that managed collectors run on logs, metrics or traces, in run order, with their filter, steps and state in each cluster |
+| `signoz_preview_collector_pipeline` | Run collector pipeline steps on stored telemetry without saving and show what each step drops and samples before and after |
+| `signoz_create_collector_pipeline` | Save a filter and steps that parse, change, mask, drop or sample logs, metrics or traces in the collectors |
 | `signoz_update_collector_pipeline` | Change a collector pipeline, or turn it on or off |
 | `signoz_delete_collector_pipeline` | Permanently delete a collector pipeline |
 | `signoz_reorder_collector_pipelines` | Set the order in which the collector pipelines of a signal run |
 | `signoz_list_collector_secrets` | List the names of collector secrets and the sources that use them, never their values |
-| `signoz_create_collector_secret` | Add a secret for the authentication of a scrape source |
+| `signoz_create_collector_secret` | Add a secret for the login of a source |
 | `signoz_update_collector_secret` | Replace the value of a collector secret stored in SigNoz |
 | `signoz_delete_collector_secret` | Permanently delete a collector secret that no source uses |
 | `signoz_export_collector_settings` | Return the collector settings as YAML, without secret values |
@@ -1495,18 +1500,33 @@ These tools need [SigNoz Community Plus](https://github.com/taha2samy-3/communit
 
 Saving a source or a pipeline changes nothing in a cluster until `signoz_apply_collector_cluster` runs:
 
-1. Test the rules with `signoz_preview_collector_pipeline`.
+1. Test the steps with `signoz_preview_collector_pipeline`.
 2. Save them with `signoz_create_collector_pipeline` or `signoz_update_collector_pipeline`.
-3. Push all saved changes with `signoz_apply_collector_cluster`.
-4. Read `configState` with `signoz_get_collector_cluster`.
+3. Review what changes with `signoz_get_collector_changes`.
+4. Push all saved changes with `signoz_apply_collector_cluster`.
+5. Read `configState` with `signoz_get_collector_cluster`.
 
-| Signal | Rule types |
-|---|---|
-| Logs | `drop_log`, `keep_log`, `sample_log`, `hide_data`, `redact_attribute`, `parse_json`, `parse_regex`, `set_attribute`, `rename_attribute`, `remove_attribute` |
-| Metrics | `drop_metric`, `keep_metric`, `drop_label`, `keep_label`, `rename_label`, `set_label` |
-| Traces | `drop_span`, `keep_span`, `tail_sample`, `redact_attribute`, `set_attribute`, `rename_attribute`, `remove_attribute` |
+A pipeline has a `filter` that selects its data and `steps` that run in order. Conditions use the filter language of the Explorer.
 
-The server rejects a field that the rule type does not use, because SigNoz would ignore it and a wrong condition would make a drop rule match more data.
+| Step | Signals | What it does | Fields |
+|---|---|---|---|
+| `parse` | logs | Reads attributes out of text | `format` (`json`, `regex`, `key_value`), `from`, `pattern`, `prefix`, `keepExisting` |
+| `severity` | logs | Sets the severity from a field | `from`, `values`, `else` |
+| `time` | logs | Sets the time from a field | `from`, `format` (`iso8601`, `unix`, `unix_ms`, `unix_ns`) |
+| `set` | all | Writes a value, or that of another field | `fields` with `to`, `value`, `valueType`, `from`, `ifExists` |
+| `map` | all | Replaces values of a field | `from`, `to`, `values`, `else`, `removeFrom` |
+| `rename` | all | Renames attributes or labels | `fields` with `from`, `to` |
+| `remove` | all | Deletes attributes or labels | `fields` with `from`, `pattern`, `onlyListed`, `includeResource`, `combine` |
+| `mask` | logs, traces | Hides personal data and secrets | `data`, `patterns`, `skipFields`, `maskWith` |
+| `drop`, `keep` | all | Drops what matches, or what does not | `where` |
+| `sample` | logs, traces | Keeps a percentage, of whole traces for traces | `rules`, `percent`, `maxSpansPerSecond`, `countRequests` |
+| `rename_metric` | metrics | Renames metrics | `fields` with `from`, `to` |
+
+Every step except `sample` can have a `where` condition, and every step a `note` and `disabled`.
+
+The server rejects a field that the step does not use, because SigNoz would ignore it and a misspelled condition would make a drop step match more data.
+
+The steps need the release of SigNoz Community Plus that has **Pipelines** beside the Explorers, or a later one.
 
 #### `signoz_list_collector_clusters`
 
@@ -1517,12 +1537,12 @@ List the collector clusters that SigNoz manages.
 
 #### `signoz_get_collector_cluster`
 
-Read one cluster, the state and last error of each collector, and its configuration history.
+Read one cluster, the machine, role, state and last error of each collector, and its configuration history.
 
 - **Parameters**:
   - `id` (required) - Cluster UUID from `signoz_list_collector_clusters`
   - `version` (optional) - Also return the collector YAML of this version
-- **Response**: `cluster`, `versions`
+- **Response**: `cluster` with `rollout`, `versions`
 
 #### `signoz_create_collector_cluster`
 
@@ -1563,38 +1583,83 @@ Replace the token of a cluster. Its collectors stay disconnected until they get 
 
 #### `signoz_apply_collector_cluster`
 
-Push all saved sources and pipelines to the collectors of a cluster as a new version. Drop rules then discard telemetry for good.
+Push all saved sources and pipelines to the collectors of a cluster as a new version. Drop and sample steps then discard telemetry for good. One collector gets it first, then five, then the rest.
 
 - **Parameters**:
   - `id` (required) - Cluster UUID from `signoz_list_collector_clusters`
   - `version` (optional) - Restore this earlier version instead of applying the saved settings
+  - `revision` (optional) - From `signoz_get_collector_changes`. Nothing is applied when somebody saved another change after that review
 - **Response**: `version`. Collectors report the outcome later, in `configState` of `signoz_get_collector_cluster`
+
+#### `signoz_get_collector_changes`
+
+See what the next apply does to a cluster.
+
+- **Parameters**:
+  - `id` (required) - Cluster UUID from `signoz_list_collector_clusters`
+  - `version` (optional) - Compare the newest version with this earlier one. Omit for the saved settings that are not applied
+- **Response**: `changes` with each pipeline before and after, `revision`, `rounds`, `fromVersion`, `toVersion`
+
+#### `signoz_get_collector_telemetry`
+
+Read what collectors report about their own work.
+
+- **Parameters**:
+  - `timeRange` (optional) - `15m` (default), `1h` or `6h`
+  - `clusterId` (optional) - Only this cluster
+  - `collector` (optional) - Only the collector with this `instanceUid`, with CPU and memory over time
+- **Response**: `signals`, `sources`, `pipelines` with what each step dropped, `collectors`
+
+#### `signoz_get_collector_install_command`
+
+Get the command that installs a collector. It runs nothing, and you put in the cluster token.
+
+- **Parameters**:
+  - `platform` (required) - `kubernetes`, `linux`, `docker`, `windows` or `own`
+  - `signozUrl` (optional) - SigNoz URL that the new machine reaches. Defaults to the URL of this connection
+  - `access` (optional) - Who can send data: `machine` (default), `network` or, for Docker, `containers`
+  - `onlyThisMachine` (optional) - `true` when another machine of the cluster already reads the sources with an address
+  - `readHost` (optional) - Docker: `true` reads the metrics and log files of the machine
+- **Response**: `command`, `runIn`
 
 #### `signoz_list_collector_sources`
 
-List the Prometheus endpoints that managed collectors scrape.
+List what managed collectors read, besides the OTLP data of apps.
 
 - **Parameters**: none
 - **Response**: `sources`
 
 #### `signoz_get_collector_source`
 
-Read a source and check it against stored metrics.
+Read a source and check whether it delivers data.
 
 - **Parameters**:
   - `id` (required) - Source UUID from `signoz_list_collector_sources`
   - `timeRange` (optional) - `15m` (default), `1h` or `6h`
-  - `cluster` (optional) - Only check the collectors of the cluster with this name
-- **Response**: `source`, and `status` with the state of each target and recent values
+  - `cluster` (optional) - Prometheus only: only check the collectors of the cluster with this name
+- **Response**: `source`, and `status` with the state of each Prometheus target and recent values, or `telemetry` with what collectors received from another kind
 
 #### `signoz_create_collector_source`
 
-Add a Prometheus endpoint.
+Add something for collectors to read. In a cluster, one collector reads each target.
+
+| Kind | Fields of `spec` |
+|---|---|
+| `prometheus` | `targets`, `metricsPath`, `scheme`, `scrapeInterval`, `scrapeTimeout`, `labels`, and `authKind`: `none`, `bearer`, `basic`, `oauth2` or `mtls` |
+| `postgresql`, `mysql`, `mongodb`, `redis` | `targets`, `username`, `secretName`, `tls`, `scrapeInterval` |
+| `rabbitmq`, `elasticsearch` | `targets`, `username`, `secretName`, `scrapeInterval` |
+| `http_check`, `nginx`, `apache`, `memcached` | `targets`, `scrapeInterval` |
+| `log_files` | `paths`, `excludePaths`, `lineStart`, `fromStart` |
+| `windows_events` | `channels` |
+| `kubernetes_logs` | `namespaces`, `excludeNamespaces` |
+| `host_metrics`, `kubernetes_metrics`, `kubernetes_cluster_metrics` | `scrapeInterval` |
+| `kubernetes_events` | none |
 
 - **Parameters**:
-  - `name` (required) - Unique name, used as the `job` label
-  - `spec` (required) - Prometheus scrape settings, for example `{"targets":["node-exporter:9100"],"scheme":"http","metricsPath":"/metrics","scrapeInterval":"30s","authKind":"none"}`. `authKind` is `none`, `bearer`, `basic`, `oauth2` or `mtls`. Name secrets with `secretName` and never put a value here
-  - `clusterIds` (optional) - UUIDs of the clusters that use it. An update replaces the whole list
+  - `name` (required) - Unique name. For Prometheus it is the `job` label
+  - `kind` (required) - What to read, from the table. It cannot change later
+  - `spec` (optional) - Settings of the kind, for example `{"targets":["node-exporter:9100"],"metricsPath":"/metrics","scrapeInterval":"30s"}`. Name secrets with `secretName` and never put a value here
+  - `clusterIds` (optional) - UUIDs of the clusters that use it
   - `enabled` (optional) - `true` or `false`. New records are enabled by default
 - **Response**: `source`
 
@@ -1620,7 +1685,7 @@ Permanently delete a source. Stored metrics stay.
 
 #### `signoz_list_collector_pipelines`
 
-List the rules that collectors run on one signal, in run order.
+List the pipelines that collectors run on one signal, in run order.
 
 - **Parameters**:
   - `signal` (required) - `logs`, `metrics` or `traces`
@@ -1628,28 +1693,28 @@ List the rules that collectors run on one signal, in run order.
 
 #### `signoz_preview_collector_pipeline`
 
-Run rules on stored telemetry without saving. The other saved pipelines of the signal run too.
+Run a pipeline on stored telemetry without saving. The other saved pipelines of the signal run too.
 
 - **Parameters**:
   - `signal` (required) - `logs`, `metrics` or `traces`
-  - `rules` (optional) - Draft rules. Omit to test the saved rules of `id`
-  - `id` (optional) - Saved pipeline to test. Omit for new rules
+  - `steps` (optional) - Draft steps. Omit to test the saved steps of `id`
+  - `filter` (optional) - Draft filter of the pipeline
+  - `id` (optional) - Saved pipeline to test. Omit for a new one
   - `timeRange` (optional) - `15m` (default), `1h` or `6h`
   - `limit` (optional) - Samples to return, 1 to 50 (default: 10)
-  - `service` (optional) - Logs and traces: only samples of this service
-  - `filter` (optional) - Logs and traces: filter expression for the samples
-  - `metricName` (optional) - Metrics: only samples of this metric
+  - `sampleFilter` (optional) - Filter expression that only chooses the samples
   - `clusterIds` (optional) - Only data of these clusters
-- **Response**: `diffs` with the rule behind each change, counts, `reductionPercent`, `effect` on all logs of the time range, and `notes`
+- **Response**: `steps` with what arrives, changes and is dropped, `samples` before and after with the step behind each change, `total`, `stored`, `reductionPercent`, and `notes`
 
 #### `signoz_create_collector_pipeline`
 
-Save rules that run after all other pipelines of the signal.
+Save a pipeline that runs after all other pipelines of the signal.
 
 - **Parameters**:
   - `signal` (required) - `logs`, `metrics` or `traces`
   - `name` (required) - Unique name
-  - `rules` (required) - Rules in run order, from the table above
+  - `steps` (required) - Steps in run order, from the table above
+  - `filter` (optional) - Data that it works on. Other data passes unchanged
   - `allClusters` (optional) - `true` for every cluster, including future ones. Use this or `clusterIds`
   - `clusterIds` (optional) - UUIDs of the clusters that run it. Required without `allClusters`
   - `description` (optional) - Why the pipeline exists
@@ -1664,7 +1729,8 @@ Change a pipeline. Omitted fields keep their value.
   - `id` (required) - Pipeline UUID from `signoz_list_collector_pipelines`
   - `signal` (optional) - Signal of the pipeline. Required unless only `enabled` changes
   - `name` (optional) - New name
-  - `rules` (optional) - All rules in run order. They replace the saved ones
+  - `filter` (optional) - Data that it works on. Empty for everything
+  - `steps` (optional) - All steps in run order. They replace the saved ones
   - `allClusters` (optional) - `true` for every cluster, including future ones. Use this or `clusterIds`
   - `clusterIds` (optional) - UUIDs of the clusters that use it. An update replaces the whole list
   - `description` (optional) - Why the pipeline exists
