@@ -20,6 +20,7 @@ type CollectorClient interface {
 	RotateCollectorClusterToken(ctx context.Context, id string) (json.RawMessage, error)
 	ListCollectorClusterVersions(ctx context.Context, id string) (json.RawMessage, error)
 	ApplyCollectorCluster(ctx context.Context, id string, body []byte) (json.RawMessage, error)
+	ApplyReviewedCollectorCluster(ctx context.Context, id, revision string) (json.RawMessage, error)
 
 	ListCollectorSources(ctx context.Context) (json.RawMessage, error)
 	GetCollectorSource(ctx context.Context, id string) (json.RawMessage, error)
@@ -78,6 +79,12 @@ func (s *SigNoz) ListCollectorClusterVersions(ctx context.Context, id string) (j
 
 func (s *SigNoz) ApplyCollectorCluster(ctx context.Context, id string, body []byte) (json.RawMessage, error) {
 	return s.doRequest(ctx, http.MethodPost, s.baseURL+fmt.Sprintf("/api/v1/collectors/clusters/%s/versions", url.PathEscape(id)), body, DefaultQueryTimeout)
+}
+
+// ApplyReviewedCollectorCluster fails when the saved settings changed after the revision.
+func (s *SigNoz) ApplyReviewedCollectorCluster(ctx context.Context, id, revision string) (json.RawMessage, error) {
+	query := url.Values{"revision": {revision}}
+	return s.doRequest(ctx, http.MethodPost, s.baseURL+fmt.Sprintf("/api/v1/collectors/clusters/%s/apply?%s", url.PathEscape(id), query.Encode()), nil, DefaultQueryTimeout)
 }
 
 func (s *SigNoz) ListCollectorSources(ctx context.Context) (json.RawMessage, error) {

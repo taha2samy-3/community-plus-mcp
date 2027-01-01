@@ -364,11 +364,15 @@
             "openWorldHint": true,
             "readOnlyHint": false
           },
-          "description": "Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first, and check the outcome with signoz_get_collector_cluster.",
+          "description": "Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first and pass its revision, and check the outcome with signoz_get_collector_cluster.",
           "inputSchema": {
             "properties": {
               "id": {
                 "description": "Cluster UUID from signoz_list_collector_clusters.",
+                "type": "string"
+              },
+              "revision": {
+                "description": "revision from signoz_get_collector_changes. Nothing is applied when somebody saved another change after that review. Not with version.",
                 "type": "string"
               },
               "searchContext": {

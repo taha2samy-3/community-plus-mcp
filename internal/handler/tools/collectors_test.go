@@ -112,6 +112,23 @@ func TestApplyCollectorCluster_SendsTheVersionToRestoreOnce(t *testing.T) {
 	}
 }
 
+func TestApplyCollectorCluster_AppliesOnlyTheReviewedRevision(t *testing.T) {
+	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"success","data":{"version":4,"state":"pending"}}`))
+	})
+	apply := func(args map[string]any) (*mcp.CallToolResult, error) {
+		args["id"], args["revision"] = testClusterID, "abc"
+		return h.handleApplyCollectorCluster(testCtx(), makeToolRequest("signoz_apply_collector_cluster", args))
+	}
+	res, err := apply(map[string]any{})
+	assertSuccess(t, res, err)
+	if got := requests(); len(got) != 1 || got[0].Path != "/api/v1/collectors/clusters/"+testClusterID+"/apply" {
+		t.Fatalf("unexpected requests %+v", got)
+	}
+	res, err = apply(map[string]any{"version": 3})
+	assertCode(t, res, err, CodeValidationFailed)
+}
+
 func TestUpdateCollectorSource_MergesSpec(t *testing.T) {
 	h, requests := newAIToolsHandler(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"status":"success","data":{"id":"` + testSourceID + `","name":"redis","enabled":false,"clusterIds":["` + testClusterID + `"],"yaml":"y",

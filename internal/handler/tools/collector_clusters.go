@@ -64,7 +64,8 @@ func (h *Handler) RegisterCollectorClusterHandlers(s *mcp.Server) {
 	h.addTool(s, mcp.NewTool("signoz_apply_collector_cluster", "Apply collector settings to a cluster",
 		withDestructiveNonIdempotentToolAnnotations(), search, id,
 		mcp.WithString("version", intOrStringType(), mcp.Description("Restore this earlier version from signoz_get_collector_cluster instead of applying the saved settings.")),
-		mcp.WithDescription("Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first, and check the outcome with signoz_get_collector_cluster."),
+		mcp.WithString("revision", mcp.Description("revision from signoz_get_collector_changes. Nothing is applied when somebody saved another change after that review. Not with version.")),
+		mcp.WithDescription("Push the saved sources and pipelines to the collectors of one cluster as a new configuration version. Every saved change goes out together, including those of other users, and drop and sample steps discard telemetry for good. One collector gets it first, then five, then the rest, and a failure stops the others. Review it with signoz_get_collector_changes first and pass its revision, and check the outcome with signoz_get_collector_cluster."),
 	), h.handleApplyCollectorCluster)
 }
 
@@ -396,7 +397,7 @@ func (h *Handler) handleGetCollectorTelemetry(ctx context.Context, req mcp.CallT
 
 func (h *Handler) handleApplyCollectorCluster(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	args := req.GetArguments()
-	if failure := managementFields(args, "id", "version"); failure != nil {
+	if failure := managementFields(args, "id", "version", "revision"); failure != nil {
 		return failure, nil
 	}
 	id, failure := managementID(args, "id")
@@ -407,11 +408,23 @@ func (h *Handler) handleApplyCollectorCluster(ctx context.Context, req mcp.CallT
 	if failure != nil {
 		return failure, nil
 	}
+	revision, failure := optionalStringArg(args, "revision")
+	if failure != nil {
+		return failure, nil
+	}
+	if revision != "" && version > 0 {
+		return validationError("revision", "pass it only without version"), nil
+	}
 	upstream, err := h.GetClient(ctx)
 	if err != nil {
 		return clientError(err), nil
 	}
-	raw, err := upstream.ApplyCollectorCluster(ctx, id, fmt.Appendf(nil, `{"version":%d}`, version))
+	var raw json.RawMessage
+	if revision != "" {
+		raw, err = upstream.ApplyReviewedCollectorCluster(ctx, id, revision)
+	} else {
+		raw, err = upstream.ApplyCollectorCluster(ctx, id, fmt.Appendf(nil, `{"version":%d}`, version))
+	}
 	if err != nil {
 		return collectorError(err), nil
 	}

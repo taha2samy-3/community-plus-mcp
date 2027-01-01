@@ -1588,6 +1588,7 @@ Push all saved sources and pipelines to the collectors of a cluster as a new ver
 - **Parameters**:
   - `id` (required) - Cluster UUID from `signoz_list_collector_clusters`
   - `version` (optional) - Restore this earlier version instead of applying the saved settings
+  - `revision` (optional) - From `signoz_get_collector_changes`. Nothing is applied when somebody saved another change after that review
 - **Response**: `version`. Collectors report the outcome later, in `configState` of `signoz_get_collector_cluster`
 
 #### `signoz_get_collector_changes`
@@ -1597,7 +1598,7 @@ See what the next apply does to a cluster.
 - **Parameters**:
   - `id` (required) - Cluster UUID from `signoz_list_collector_clusters`
   - `version` (optional) - Compare the newest version with this earlier one. Omit for the saved settings that are not applied
-- **Response**: `changes` with each pipeline before and after, `rounds`, `fromVersion`, `toVersion`
+- **Response**: `changes` with each pipeline before and after, `revision`, `rounds`, `fromVersion`, `toVersion`
 
 #### `signoz_get_collector_telemetry`
 
