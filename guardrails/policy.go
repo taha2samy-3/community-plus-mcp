@@ -65,6 +65,23 @@ var GrandfatheredClientTextEmDashes = []string{
 // HandWrittenUpstreamRoutes are the SigNoz routes called outside the generated
 // client because the pinned spec lacks them. Each needed maintainer approval.
 var HandWrittenUpstreamRoutes = []string{
+	// SigNoz Community Plus only.
+	"/api/v1/collectors/clusters",
+	"/api/v1/collectors/clusters/%s",
+	"/api/v1/collectors/clusters/%s/token",
+	"/api/v1/collectors/clusters/%s/versions",
+	"/api/v1/collectors/pipelines",
+	"/api/v1/collectors/pipelines/%s",
+	"/api/v1/collectors/pipelines/order",
+	"/api/v1/collectors/pipelines?signal=%s",
+	"/api/v1/collectors/preview/%s",
+	"/api/v1/collectors/secrets",
+	"/api/v1/collectors/secrets/%s",
+	"/api/v1/collectors/settings",
+	"/api/v1/collectors/settings?%s",
+	"/api/v1/collectors/sources",
+	"/api/v1/collectors/sources/%s",
+	"/api/v1/collectors/sources/%s/status?%s",
 	"/api/v1/dependency_graph",
 	"/api/v1/logs/pipelines",
 	"/api/v1/logs/pipelines/%s",
@@ -277,7 +294,10 @@ var ParameterVocabulary = map[string]string{
 	"spans":     "the sample spans a mapping test runs against",
 	"logs":      "sample log records to simulate a log pipeline against",
 	"pipelines": "draft log pipelines to simulate in place of the saved ones",
-	"version":   "the log pipeline configuration version to read, or latest",
+	"version":   "the saved configuration version to read",
+
+	"rules":      "the draft collector rules to test",
+	"clusterIds": "the IDs of the collector clusters whose data is read",
 
 	"spanId":          "the span within a trace to open or use as the starting point for a list",
 	"scope":           "which spans in the trace tree to list relative to the selected span, or all spans",

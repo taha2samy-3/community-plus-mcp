@@ -83,4 +83,5 @@ type Client interface {
 	GetLogPipelines(ctx context.Context, version string) (json.RawMessage, error)
 	PreviewLogPipelines(ctx context.Context, body []byte) (json.RawMessage, error)
 	ApplyLogPipelines(ctx context.Context, body []byte) (json.RawMessage, error)
+	CollectorClient
 }

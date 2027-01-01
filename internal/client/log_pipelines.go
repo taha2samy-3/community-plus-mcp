@@ -32,7 +32,7 @@ func (s *SigNoz) GetLogPipelines(ctx context.Context, version string) (json.RawM
 		return nil, err
 	}
 	s.logger.DebugContext(s.ensureTenantContext(ctx), "Fetching log pipelines", slog.String("version", normalized))
-	return s.doRequest(ctx, http.MethodGet, fmt.Sprintf(s.baseURL+"/api/v1/logs/pipelines/%s", url.PathEscape(normalized)), nil, DefaultQueryTimeout)
+	return s.doRequest(ctx, http.MethodGet, s.baseURL+fmt.Sprintf("/api/v1/logs/pipelines/%s", url.PathEscape(normalized)), nil, DefaultQueryTimeout)
 }
 
 // Preview only simulates processing in memory, so retries are safe.

@@ -83,15 +83,7 @@ func baseURLRoute(call *ast.CallExpr, urlArg int) string {
 	if urlArg >= len(call.Args) {
 		return ""
 	}
-	expr := call.Args[urlArg]
-	if fmtCall, ok := expr.(*ast.CallExpr); ok {
-		if sel, ok := fmtCall.Fun.(*ast.SelectorExpr); ok {
-			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "fmt" && sel.Sel.Name == "Sprintf" && len(fmtCall.Args) >= 1 {
-				expr = fmtCall.Args[0]
-			}
-		}
-	}
-	bin, ok := expr.(*ast.BinaryExpr)
+	bin, ok := call.Args[urlArg].(*ast.BinaryExpr)
 	if !ok || bin.Op != token.ADD {
 		return ""
 	}
@@ -99,7 +91,15 @@ func baseURLRoute(call *ast.CallExpr, urlArg int) string {
 	if !ok || base.Sel.Name != "baseURL" {
 		return ""
 	}
-	lit, ok := bin.Y.(*ast.BasicLit)
+	path := bin.Y
+	if format, ok := path.(*ast.CallExpr); ok && len(format.Args) > 0 {
+		sel, ok := format.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Sprintf" {
+			return ""
+		}
+		path = format.Args[0]
+	}
+	lit, ok := path.(*ast.BasicLit)
 	if !ok || lit.Kind != token.STRING {
 		return ""
 	}
